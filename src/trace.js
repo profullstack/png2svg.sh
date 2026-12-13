@@ -36,8 +36,17 @@ export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
     throw new RequestError(400, 'Use a valid PNG with at most 16.7 million pixels.')
   }
   const svg = convertBuffer(source.data, {
-    preset: 'poster', maxColors: colors, mode: smooth ? 'spline' : 'polygon',
-    filterSpeckle: 4, pathPrecision: 2, simplify: 1, optimize: 1,
+    preset: 'poster',
+    // Absorb edge shades during segmentation and fit each shared boundary once.
+    colorPrecision: 6,
+    layerDifference: 36,
+    hierarchical: 'cutout',
+    maxColors: colors,
+    mode: smooth ? 'spline' : 'polygon',
+    filterSpeckle: 3,
+    simplify: 1.25,
+    pathPrecision: 2,
+    optimize: 1,
   })
   if (!svg.includes('<path')) throw new RequestError(422, 'The image has no visible shapes to trace.')
   if (Buffer.byteLength(svg) > maxSvgBytes) {
