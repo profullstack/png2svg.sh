@@ -63,6 +63,64 @@ test('PNG trace is editable and shares the same path with the Penpot handoff', a
   assert.deepEqual(await handoff.json(), { sent: true })
 })
 
+test('uploaded logos keep clean outlines, adjoining colors and transparent cutouts', async () => {
+  const width = 768
+  const height = 256
+  const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <path fill="#0879f4" d="M30.3 195.7 107.3 99.4 58.6 39.5h71.2l46.5 56.2-77.5 100Z"/>
+    <path fill="#0127d2" d="M99.1 195.7 176.3 95.7 221.5 39.5h-71l-44.8 56.2L178 195.7Z"/>
+    <path fill="#07d3aa" d="M176.3 95.7 249.2 195.7h-71.3l-37.1-51.7Z"/>
+    <path fill="#07113c" fill-rule="evenodd" d="M265.3 174.6 305 65.2h36l40.3 109.4h-30.7l-8.7-25.3h-37.7l-8.7 25.3Zm58-84-12.1 36H335ZM432.3 88.4a43.4 43.4 0 1 1 0 86.8 43.4 43.4 0 0 1 0-86.8Zm0 24a19.4 19.4 0 1 0 0 38.8 19.4 19.4 0 0 0 0-38.8Z"/>
+    <path fill="#203d74" d="M279.5 200.5h5v14h-5zm5 0H294v4h-9.5zm0 6.2h7.4v3.7h-7.4zM301 200.5h4.3v14H301zm4 10.3h9v3.7h-9z"/>
+  </svg>`
+  const { data, info } = await sharp(Buffer.from(logo)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const noisy = Buffer.from(data)
+  // Model edge jitter and small color variations in a rasterized logo.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = (y * width + x) * 4
+      const dx = Math.round(1.2 * Math.cos(y * 0.56 + x * 0.35) + 0.8 * Math.sin(y * 0.99 - x * 0.36))
+      const dy = Math.round(1.2 * Math.cos(x * 0.51 + y * 0.29) + 0.8 * Math.sin(x * 0.89 - y * 0.24))
+      const sx = Math.max(0, Math.min(width - 1, x + dx))
+      const sy = Math.max(0, Math.min(height - 1, y + dy))
+      const source = (sy * width + sx) * 4
+      const shade = Math.round(8 * Math.sin(index * 0.532) + 6 * Math.cos((x + 3 * y) / 23) + 9 * Math.sin(x * 0.2 + y * 0.31))
+      for (let channel = 0; channel < 3; channel++) {
+        noisy[index + channel] = Math.max(0, Math.min(255, data[source + channel] + shade))
+      }
+      noisy[index + 3] = data[source + 3]
+    }
+  }
+  const file = await sharp(noisy, { raw: info }).png().toBuffer()
+  const app = createApp()
+  const upload = await send(app, '/api/uploads', { bytes: file.length })
+  assert.equal(upload.status, 201)
+  const { id: uploadId, chunkBytes } = await upload.json()
+  for (let offset = 0; offset < file.length; offset += chunkBytes) {
+    const chunk = await app.request(`/api/uploads/${uploadId}?offset=${offset}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.subarray(offset, offset + chunkBytes),
+    })
+    assert.equal(chunk.status, 200)
+  }
+
+  for (const smooth of [true, false]) {
+    const response = await send(app, '/api/trace', { uploadId, smooth })
+    assert.equal(response.status, 200)
+    const output = await response.json()
+    assert.equal(output.width, width)
+    assert.equal(output.height, height)
+    assert.ok((output.svg.match(/<path\b/g) ?? []).length < 40, 'edge shades should not become separate paths')
+    assert.doesNotMatch(output.svg, /<image\b/)
+
+    const rendered = await sharp(Buffer.from(output.svg)).ensureAlpha().raw().toBuffer()
+    const alphaAt = (x, y) => rendered[(y * width + x) * 4 + 3]
+    assert.equal(alphaAt(432, 131), 0, 'the hole in the ring remains transparent')
+    assert.equal(alphaAt(432, 99), 255, 'the outer ring is retained')
+    assert.equal(alphaAt(281, 209), 255, 'small lettering is retained')
+    assert.equal(alphaAt(150, 143), 255, 'adjoining color areas remain opaque')
+  }
+})
+
 test('c0mpute PNG generation polls, traces, and exposes both formats', async () => {
   const id = '12345678-1234-4321-8765-123456789abc'
   const paths = []
