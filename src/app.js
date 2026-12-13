@@ -7,7 +7,10 @@ import { createAuth } from './auth.js'
 import { createGeneration } from './generate.js'
 import { createMcp } from './mcp.js'
 import { penpotOptions, sendToPenpot } from './penpot.js'
-import { RequestError, tracePng, traceSchema } from './trace.js'
+import { optionsSchema, RequestError, tracePng, traceSchema } from './trace.js'
+import { createUploads } from './uploads.js'
+
+const uploadTraceSchema = optionsSchema.extend({ uploadId: z.uuid() })
 
 const assets = {
   '/': ['../public/index.html', 'text/html; charset=utf-8'],
@@ -30,6 +33,7 @@ async function json(c) {
 
 export function createApp({ generation = createGeneration(), penpot = sendToPenpot, auth = createAuth() } = {}) {
   const app = new Hono()
+  const uploads = createUploads()
   app.onError((error, c) => {
     if (error instanceof RequestError) return c.json({ error: error.message }, error.status)
     if (error instanceof ZodError) return c.json({ error: 'Check the supplied fields and try again.' }, 400)
@@ -59,8 +63,25 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
       sharedConfigured: generation.sharedConfigured,
     })
   })
+  app.post('/api/uploads', async c => {
+    const { bytes } = z.strictObject({ bytes: z.number().int().positive() }).parse(await json(c))
+    return c.json(uploads.start(bytes), 201)
+  })
+  app.put('/api/uploads/:id', async c => {
+    const id = z.uuid().parse(c.req.param('id'))
+    const offset = z.string().regex(/^\d{1,8}$/).transform(Number).parse(c.req.query('offset'))
+    if (c.req.header('content-type') !== 'application/octet-stream') {
+      throw new RequestError(415, 'Use application/octet-stream for a PNG chunk.')
+    }
+    return c.json(uploads.append(id, offset, Buffer.from(await c.req.arrayBuffer())))
+  })
   app.post('/api/trace', async c => {
-    const { png, ...settings } = traceSchema.parse(await json(c))
+    const input = await json(c)
+    if (input?.uploadId) {
+      const { uploadId, ...settings } = uploadTraceSchema.parse(input)
+      return c.json(await tracePng(uploads.completed(uploadId), settings))
+    }
+    const { png, ...settings } = traceSchema.parse(input)
     return c.json(await tracePng(Buffer.from(png, 'base64'), settings))
   })
   app.post('/api/logos', async c => c.json(generation.start(await json(c), auth.actor(c)), 202))
@@ -72,6 +93,11 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
       const result = generation.get(id, auth.actor(c))
       if (result.status !== 'done') throw new RequestError(409, 'The logo is still being generated.')
       return c.json(await penpot(result.svg, connection))
+    }
+    if (input?.uploadId) {
+      const { uploadId, colors, smooth, ...connection } = uploadTraceSchema.extend(penpotOptions.shape).parse(input)
+      const { svg } = await tracePng(uploads.completed(uploadId), { colors, smooth })
+      return c.json(await penpot(svg, connection))
     }
     const { png, colors, smooth, ...connection } = traceSchema.extend(penpotOptions.shape).parse(input)
     const { svg } = await tracePng(Buffer.from(png, 'base64'), { colors, smooth })

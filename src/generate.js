@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { C0mputeProvider, extractJson } from '@profullstack/ai-providers'
+import { extractJson } from '@profullstack/ai-providers'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { maxPngBytes, optionsSchema, RequestError, tracePng } from './trace.js'
@@ -23,6 +23,8 @@ const designSchema = z.strictObject({
 })
 const system = 'Design one distinctive, polished logo symbol on a transparent 512×512 canvas. Use high-contrast flat shapes, intentional negative space, and no lettering. Keep visual weight centered and leave at least 40px padding. Return only JSON with {"paths":[{"fill":"#112233","d":"M ... Z"}]}. Each path is a closed SVG path. Use no markup, code, text, effects, or gradients.'
 const c0mputeOrigin = 'https://c0mpute.com'
+const infernetOrigin = 'https://infernetprotocol.com'
+const imageModel = 'z-image-turbo'
 
 export async function readBytes(response, maximum) {
   const reader = response.body?.getReader()
@@ -54,12 +56,16 @@ async function request(fetcher, url, headers, payload, timeout = 28000) {
 
 async function c0mputeImage(fetcher, token, brief, pause) {
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
-  const prompt = 'Create a premium original brand mark for this brief: ' + brief +
-    '\nShow just the single centered logo, no text, no mockup. Use a plain white backdrop, crisp flat shapes, a limited palette, generous whitespace, and strong negative space.'
-  const started = await request(fetcher, c0mputeOrigin + '/api/v1/images', headers, { prompt, size: 'square' }, 20000)
+  const endpoint = token.startsWith('ik_live_')
+    ? infernetOrigin + '/api/chat/image' : c0mputeOrigin + '/api/v1/images'
+  const prompt = 'Design an original brand mark for this brief: ' + brief +
+    '\nShow one centered symbol on a plain white background with generous margins. Use crisp flat shapes, a limited palette, and strong negative space. Symbol only, without lettering, gradients, shadows, or a mockup.'
+  const started = await request(fetcher, endpoint, headers, { prompt, size: 'square', model: imageModel }, 20000)
   if (started.status === 403) {
     const { error } = await started.json()
-    if (error?.type === 'content_policy') throw new RequestError(422, 'c0mpute declined this logo brief.')
+    if (error?.type === 'content_policy' || error?.code === 'content_policy') {
+      throw new RequestError(422, 'c0mpute declined this logo brief.')
+    }
   }
   if (started.status !== 202) throw new Error('c0mpute image request failed')
   const { id } = await started.json()
@@ -67,7 +73,7 @@ async function c0mputeImage(fetcher, token, brief, pause) {
   const deadline = Date.now() + 6 * 60000
   while (Date.now() < deadline) {
     await pause(2000)
-    const result = await request(fetcher, c0mputeOrigin + '/api/v1/images/' + id, headers, null, 18000)
+    const result = await request(fetcher, endpoint + '/' + id, headers, null, 18000)
     if (result.status === 200 && /^image\/(?:png|jpeg|webp)(?:;|$)/i.test(result.headers.get('content-type') || '')) {
       const image = await readBytes(result, maxPngBytes)
       return sharp(image, { limitInputPixels: 4_000_000 }).png().toBuffer()
@@ -86,14 +92,23 @@ async function renderConcept(text) {
   return sharp(Buffer.from(svg)).png().toBuffer()
 }
 
-async function c0mputeConcept(fetcher, token, brief, env) {
-  const models = env.C0MPUTE_MODELS?.split(',').map(model => model.trim()).filter(Boolean)
-  const provider = new C0mputeProvider({
-    apiKey: token, models, fetch: fetcher, timeoutMs: 100000, stallMs: 35000,
-    anyModel: true,
-  })
-  const result = await provider.generate({ system, user: brief, maxTokens: 1900, temperature: 0.3 })
-  return renderConcept(result.text)
+async function requireVisibleArtwork(image) {
+  const { data, info } = await sharp(image).resize(64, 64, { fit: 'fill' })
+    .flatten({ background: '#fff' }).toColourspace('srgb').raw()
+    .toBuffer({ resolveWithObject: true })
+  const histograms = Array.from({ length: info.channels }, () => new Uint16Array(256))
+  for (let i = 0; i < data.length; i++) histograms[i % info.channels][data[i]]++
+  const trim = Math.floor(info.width * info.height * 0.02)
+  for (const histogram of histograms) {
+    let low = 0
+    let high = 255
+    let below = histogram[low]
+    let above = histogram[high]
+    while (below <= trim) below += histogram[++low]
+    while (above <= trim) above += histogram[--high]
+    if (high - low >= 16) return
+  }
+  throw new RequestError(422, 'The renderer produced a blank or nearly solid logo.')
 }
 
 async function claudeImage(fetcher, token, brief, model) {
@@ -125,8 +140,7 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
     const { brief, keys = {}, ...settings } = generationSchema.parse(input)
     const shared = actor?.shared === true
     const routes = [
-      ['c0mpute', keys.c0mpute || (shared && c0mputeKey), token => token.startsWith('ik_live_')
-        ? c0mputeConcept(fetcher, token, brief, env) : c0mputeImage(fetcher, token, brief, pause)],
+      ['c0mpute', keys.c0mpute || (shared && c0mputeKey), token => c0mputeImage(fetcher, token, brief, pause)],
       ['Claude', keys.claude || (shared && env.PNG2SVG_CLAUDE_KEY), token => claudeImage(fetcher, token, brief, env.PNG2SVG_CLAUDE_MODEL || 'claude-sonnet-4-6')],
       ['Codex', keys.codex || (shared && env.PNG2SVG_CODEX_KEY), token => codexImage(fetcher, token, brief, env.PNG2SVG_CODEX_MODEL || 'gpt-5.3-codex')],
     ].filter(([, token]) => token)
@@ -147,14 +161,21 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
         job.provider = provider
         try {
           const png = await create(token)
+          await requireVisibleArtwork(png)
           const trace = await tracePng(png, settings)
-          Object.assign(job, trace, { status: 'done', png: png.toString('base64') })
+          await requireVisibleArtwork(Buffer.from(trace.svg))
+          Object.assign(job, trace, {
+            status: 'done', png: png.toString('base64'),
+            ...(provider === 'c0mpute' ? { model: imageModel } : {}),
+          })
+          delete job.error
           return
         } catch (error) {
           if (error instanceof RequestError && error.status === 422 && error.message.startsWith('c0mpute declined')) {
             job.error = error.message
             break
           }
+          if (error instanceof RequestError) job.error = error.message
         }
       }
       job.status = 'failed'

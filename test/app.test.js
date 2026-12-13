@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
+import { crc32 } from 'node:zlib'
 import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { createGeneration } from '../src/generate.js'
@@ -50,7 +51,10 @@ test('c0mpute PNG generation polls, traces, and exposes both formats', async () 
     fetcher: async (url, option) => {
       paths.push(url)
       assert.equal(option.headers.Authorization, 'Bearer mock-c0mpute-key')
-      if (option.method === 'POST') return Response.json({ id }, { status: 202 })
+      if (option.method === 'POST') {
+        assert.equal(JSON.parse(option.body).model, 'z-image-turbo')
+        return Response.json({ id }, { status: 202 })
+      }
       if (paths.length === 2) return Response.json({ status: 'pending' }, { status: 202 })
       return new Response(png, { headers: { 'Content-Type': 'image/png' } })
     },
@@ -64,6 +68,71 @@ test('c0mpute PNG generation polls, traces, and exposes both formats', async () 
   assert.match(job.svg, /<path/)
   assert.ok(Buffer.from(job.png, 'base64').subarray(0, 8).equals(png.subarray(0, 8)))
   assert.deepEqual(paths, ['https://c0mpute.com/api/v1/images', ...Array(2).fill('https://c0mpute.com/api/v1/images/' + id)])
+})
+
+test('the shared Infernet key requests diffusion and rejects a solid black logo', async () => {
+  const id = '12345678-1234-4321-8765-123456789abc'
+  const black = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#000' } }).png().toBuffer()
+  const paths = []
+  const generation = createGeneration({
+    env: { C0MPUTE_API_KEY: 'ik_live_test' }, pause: async () => {},
+    fetcher: async (url, options) => {
+      paths.push(url)
+      assert.equal(options.headers.Authorization, 'Bearer ik_live_test')
+      if (options.method === 'POST') return Response.json({ id }, { status: 202 })
+      return new Response(black, { headers: { 'Content-Type': 'image/png' } })
+    },
+  })
+  const started = generation.start({ brief: 'A compact geometric symbol' }, { shared: true, subject: 'owner' })
+  let job
+  for (let i = 0; i < 100; i++) {
+    job = generation.get(started.id, { subject: 'owner' })
+    if (job.status !== 'pending') break
+    await delay(10)
+  }
+  assert.equal(job.status, 'failed')
+  assert.match(job.error, /solid logo/)
+  assert.deepEqual(paths, ['https://infernetprotocol.com/api/chat/image', 'https://infernetprotocol.com/api/chat/image/' + id])
+})
+
+test('a 10 MB PNG works through gateway-sized chunks, including Penpot', async () => {
+  const app = createApp({ penpot: async svg => ({ sent: svg.includes('<path') }) })
+  const bytes = 10 * 1024 * 1024
+  assert.equal((await send(app, '/api/uploads', { bytes: bytes + 1 })).status, 413)
+  const response = await send(app, '/api/uploads', { bytes })
+  assert.equal(response.status, 201)
+  const { id, chunkBytes } = await response.json()
+  // Pad a valid small PNG with ancillary chunks before IEND.
+  const parts = [png.subarray(0, -12)]
+  for (let left = bytes - png.length; left > 0;) {
+    const length = Math.min(left, 512 * 1024)
+    const chunk = Buffer.alloc(length)
+    chunk.writeUInt32BE(length - 12, 0)
+    chunk.write('vpAg', 4, 'ascii')
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), length - 4)
+    parts.push(chunk)
+    left -= length
+  }
+  parts.push(png.subarray(-12))
+  const padded = Buffer.concat(parts)
+  assert.equal(padded.length, bytes)
+  const append = offset => app.request('/api/uploads/' + id + '?offset=' + offset, {
+    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' },
+    body: padded.subarray(offset, offset + chunkBytes),
+  })
+  assert.equal((await send(app, '/api/trace', { uploadId: id })).status, 409)
+  assert.equal((await append(chunkBytes)).status, 409)
+  for (let offset = 0; offset < bytes; offset += chunkBytes) {
+    const part = await append(offset)
+    assert.equal(part.status, 200)
+    assert.equal((await part.json()).received, Math.min(bytes, offset + chunkBytes))
+  }
+  assert.equal((await append(0)).status, 200)
+  const traced = await send(app, '/api/trace', { uploadId: id })
+  assert.equal(traced.status, 200)
+  assert.match((await traced.json()).svg, /<path/)
+  const penpot = await send(app, '/api/penpot', { uploadId: id, sessionId: 'logo-session' })
+  assert.deepEqual(await penpot.json(), { sent: true })
 })
 
 test('configured fallback order is c0mpute then Claude then Codex', async () => {

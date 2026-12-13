@@ -17,9 +17,9 @@ The studio runs at http://localhost:8080. The CLI writes SVG paths without overw
 
 ## Generation
 
-Sign in with CoinPay to use the studio's c0mpute key if your CoinPay account is authorized. The studio uses c0mpute first, followed by Claude and Codex when their keys are available. The Profullstack Infernet key uses peer inference to design flat-color geometry and render it as a PNG before tracing. A c0mpute image API key can generate the PNG directly. The UI reports the provider that supplied the result.
+Sign in with CoinPay to use the studio's c0mpute key if your CoinPay account is authorized. c0mpute's Z-Image-Turbo renders the PNG, which the studio checks and traces to SVG. Claude and Codex remain optional fallbacks when their keys are available. The UI reports the provider and diffusion model that supplied the result.
 
-Set the optional sealed app secrets `C0MPUTE_API_KEY`, `PNG2SVG_CLAUDE_KEY`, and `PNG2SVG_CODEX_KEY`, or enter your own provider keys for a request. `C0MPUTE_MODELS`, `PNG2SVG_CLAUDE_MODEL`, and `PNG2SVG_CODEX_MODEL` override the default models.
+Set the optional sealed app secrets `C0MPUTE_API_KEY`, `PNG2SVG_CLAUDE_KEY`, and `PNG2SVG_CODEX_KEY`, or enter your own provider keys for a request. `PNG2SVG_CLAUDE_MODEL` and `PNG2SVG_CODEX_MODEL` override the fallback models. The studio sends PNG uploads up to 10 MB in chunks sized for the c0mpute gateway.
 
 Credentials entered in the web studio are used for the request in memory. Generated files are held in memory for ten minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
 
