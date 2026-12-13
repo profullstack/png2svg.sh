@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17151b">
+  <meta name="description" content="Generate a logo from a brief or trace a PNG into editable SVG paths.">
+  <title>PNG2SVG Studio</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="modern.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="36">png2svg<span>.sh</span></a>
+    <a class="api" href="https://github.com/profullstack/png2svg.sh">CLI &amp; MCP</a>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Logo studio</h1>
+      <p>Start with a brief or a PNG. Finish with editable SVG paths.</p>
+    </div>
+    <div class="studio">
+      <section class="controls squircle" aria-label="Logo input">
+        <div class="segments" aria-label="Input mode">
+          <button type="button" data-mode="generate" aria-pressed="true">Generate logo</button>
+          <button type="button" data-mode="upload" aria-pressed="false">Trace a PNG</button>
+        </div>
+        <form id="studio-form">
+          <div id="generate-fields">
+            <label for="brief">Design brief</label>
+            <textarea id="brief" rows="6" maxlength="1200" placeholder="A sharp, geometric mark for a CRM that books its own calls. Dark ink with a single coral accent."></textarea>
+            <details>
+              <summary>Provider keys</summary>
+              <p>c0mpute generates the image first. Claude and Codex are optional fallbacks.</p>
+              <label for="c0mpute">c0mpute API key</label><input id="c0mpute" type="password" autocomplete="off">
+              <label for="claude">Claude API key</label><input id="claude" type="password" autocomplete="off">
+              <label for="codex">Codex API key</label><input id="codex" type="password" autocomplete="off">
+            </details>
+          </div>
+          <div id="upload-fields" hidden>
+            <label for="file">PNG file</label>
+            <input id="file" type="file" accept="image/png">
+            <p>Up to 480 KB and four million pixels.</p>
+          </div>
+          <div class="settings">
+            <label for="colors">Palette
+              <select id="colors">
+                <option value="2">2 colors</option>
+                <option value="4">4 colors</option>
+                <option value="8" selected>8 colors</option>
+                <option value="16">16 colors</option>
+                <option value="24">24 colors</option>
+              </select>
+            </label>
+            <label for="curves">Edges
+              <select id="curves">
+                <option value="smooth">Curved</option>
+                <option value="sharp">Angular</option>
+              </select>
+            </label>
+          </div>
+          <button type="submit" class="primary" id="run">Generate logo</button>
+          <p class="status" id="status" role="status" hidden></p>
+        </form>
+      </section>
+      <section class="workbench squircle" aria-label="Logo preview">
+        <div class="preview-header">
+          <h2>Preview</h2>
+          <div class="segments" aria-label="Preview format">
+            <button type="button" data-preview="png" aria-pressed="false" disabled>PNG</button>
+            <button type="button" data-preview="svg" aria-pressed="true" disabled>SVG</button>
+          </div>
+        </div>
+        <div class="stage">
+          <div id="empty" class="empty">
+            <img src="mark.svg" alt="" width="58" height="58">
+            <p>Your logo will appear here</p>
+          </div>
+          <img id="preview" alt="Logo preview" hidden>
+        </div>
+        <div class="exports">
+          <a class="primary" id="download-svg" download="logo.svg" hidden>Download SVG</a>
+          <a class="secondary" id="download-png" download="logo.png" hidden>Download PNG</a>
+          <button class="secondary" id="copy" type="button" disabled>Copy SVG</button>
+        </div>
+        <details id="penpot" hidden>
+          <summary>Open in Penpot</summary>
+          <p>Connect MCP from the toolbar of the Penpot file you want to edit, then copy its session ID.</p>
+          <form id="penpot-form">
+            <label for="penpot-session">Penpot session ID</label>
+            <input id="penpot-session" autocomplete="off" required>
+            <label for="penpot-key">Penpot MCP key</label>
+            <input id="penpot-key" type="password" autocomplete="off">
+            <button type="submit" class="secondary">Send editable logo</button>
+            <p class="status" id="penpot-status" role="status" hidden></p>
+          </form>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

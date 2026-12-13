@@ -1,0 +1,71 @@
+:root {
+  color-scheme: dark;
+  --page: #17151b;
+  --surface: #211e27;
+  --line: #3d3747;
+  --soft: #beb6cb;
+  --ink: #f5f2fa;
+  --accent: #ff7e82;
+  --on-accent: #251015;
+  font: 16px/1.5 "Aptos", "Inter", system-ui, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; }
+button, a, summary { touch-action: manipulation; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.top, main { width: min(100% - 3rem, 1110px); margin-inline: auto; }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 1.35rem 0; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: .5rem; text-decoration: none; font-weight: 760; font-size: 1.25rem; letter-spacing: -.045em; }
+.brand img { margin-right: .3rem; }
+.brand span { color: var(--accent); margin-left: -.48rem; }
+.api { color: var(--soft); font-size: .9rem; text-underline-offset: 4px; }
+.intro { margin: clamp(2.2rem, 6vw, 4.5rem) 0 1.6rem; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2.8rem, 7vw, 5.4rem); font-size: --fluid(2.8rem, 5.4rem); line-height: .98; letter-spacing: -.085em; }
+h2 { font-size: 1.05rem; }
+p { color: var(--soft); }
+.intro p { margin-top: .85rem; font-size: 1.08rem; }
+.studio { display: grid; grid-template-columns: minmax(18rem, .82fr) minmax(0, 1.3fr); gap: 1rem; margin-bottom: 3.5rem; align-items: start; }
+.controls, .workbench { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: clamp(1rem, 3vw, 1.55rem); }
+.segments { display: flex; gap: .25rem; padding: .25rem; border: 1px solid var(--line); background: var(--page); border-radius: 10px; }
+.segments button { flex: 1; background: transparent; border: 0; color: var(--soft); padding: .5rem .65rem; font-size: .875rem; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.segments button[aria-pressed="true"] { color: var(--ink); background: #383142; font-weight: 690; }
+form { display: grid; gap: 1rem; }
+#studio-form { margin-top: 1.3rem; }
+label { display: block; font-weight: 640; font-size: .93rem; margin-bottom: .35rem; }
+textarea, input, select { display: block; width: 100%; background: var(--page); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: .7rem .75rem; }
+textarea { min-height: 8rem; resize: vertical; }
+textarea::placeholder { color: #a098ae; }
+input[type="file"] { padding: .55rem; }
+input[type="file"]::file-selector-button { padding: .4rem .7rem; margin-right: .65rem; color: var(--ink); border: 0; border-radius: 6px; background: #383142; cursor: pointer; }
+.settings { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.settings select { margin-top: .35rem; }
+details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .85rem; }
+details summary { cursor: pointer; font-weight: 650; }
+details p, #upload-fields p { margin: .55rem 0; font-size: .89rem; }
+details label { margin-top: .7rem; }
+details form { gap: .35rem; }
+details form button { justify-self: start; margin-top: .55rem; }
+.primary, .secondary { display: inline-flex; justify-content: center; border-radius: 9px; padding: .7rem .9rem; font-size: .92rem; font-weight: 750; text-decoration: none; cursor: pointer; }
+.primary { color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); }
+.primary:hover { background: #ffa4a5; }
+.secondary { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+button:disabled { opacity: .55; cursor: default; }
+.status { font-size: .88rem; overflow-wrap: anywhere; }
+.status[data-error="true"] { color: #ff9a9d; }
+.preview-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .85rem; }
+.stage { min-height: clamp(17rem, 39vw, 29rem); display: grid; place-items: center; border-radius: 12px; overflow: hidden; padding: 1rem;
+  background: #eeeaf1 conic-gradient(#e2dce7 25%, transparent 0 50%, #e2dce7 0 75%, transparent 0) 0 0 / 24px 24px; }
+.empty { text-align: center; }
+.empty p { color: #37313c; font-weight: 660; margin-top: .55rem; }
+.stage > img { max-width: 100%; max-height: min(48vh, 410px); }
+.exports { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
+@media (max-width: 745px) {
+  .top, main { width: min(100% - 1.5rem, 1110px); }
+  .studio { grid-template-columns: minmax(0, 1fr); }
+}
