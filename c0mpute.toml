@@ -1,0 +1,16 @@
+[app]
+name = "png2svg"
+port = 8080
+health = "/health"
+memory_mb = 512
+cpus = 1
+replicas = 2
+domains = ["png2svg.sh"]
+hosts = [
+  "12D3KooWS4GCJ6c46n3yN6vKTAmQ2Faqx1Yufvkhob6bJxgFtvuX",
+  "12D3KooWK9tFibPXoRih5r66qatAQL59vj5SWD53PJTLAmaKBdpB",
+  "12D3KooWSFxwveBjrGy4n1Djg3vpQD5aHPCXYCQHZWruffig7P4J",
+]
+
+[app.env]
+NODE_ENV = "production"

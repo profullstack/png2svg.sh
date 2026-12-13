@@ -1,0 +1,44 @@
+import { convertBuffer } from '@visioncortex/vtracer'
+import sharp from 'sharp'
+import { z } from 'zod'
+
+export const maxPngBytes = 2 * 1024 * 1024
+export const uploadPngBytes = 480 * 1024
+export const maxSvgBytes = 512 * 1024
+const maxPixels = 4_000_000
+const magic = Buffer.from('89504e470d0a1a0a', 'hex')
+
+export const optionsSchema = z.strictObject({
+  colors: z.number().int().min(2).max(24).default(8),
+  smooth: z.boolean().default(true),
+})
+export const pngSchema = z.base64().max(Math.ceil(uploadPngBytes / 3) * 4)
+export const traceSchema = optionsSchema.extend({ png: pngSchema })
+
+export class RequestError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function tracePng(png, settings = {}) {
+  const { colors, smooth } = optionsSchema.parse(settings)
+  if (png.length > maxPngBytes) throw new RequestError(413, 'PNG must be 2 MB or smaller.')
+  if (!png.subarray(0, 8).equals(magic)) throw new RequestError(400, 'Upload a PNG image.')
+  let source
+  try {
+    source = await sharp(png, { limitInputPixels: maxPixels }).png().toBuffer({ resolveWithObject: true })
+  } catch {
+    throw new RequestError(400, 'Use a valid PNG with at most four million pixels.')
+  }
+  const svg = convertBuffer(source.data, {
+    preset: 'poster', maxColors: colors, mode: smooth ? 'spline' : 'polygon',
+    filterSpeckle: 4, pathPrecision: 2, simplify: 1, optimize: 1,
+  })
+  if (!svg.includes('<path')) throw new RequestError(422, 'The image has no visible shapes to trace.')
+  if (Buffer.byteLength(svg) > maxSvgBytes) {
+    throw new RequestError(422, 'The SVG is too large. Try fewer colors or a simpler source image.')
+  }
+  return { svg, width: source.info.width, height: source.info.height }
+}

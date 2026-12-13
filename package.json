@@ -1,0 +1,22 @@
+{
+  "name": "@profullstack/png2svg",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "png2svg": "./src/cli.js" },
+  "scripts": {
+    "start": "node src/server.js",
+    "mcp": "node src/stdio.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@profullstack/modern-css": "0.2.0",
+    "@visioncortex/vtracer": "1.0.0",
+    "hono": "^4.13.23",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  }
+}
