@@ -12,3 +12,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --check public/app.js
+      - name: Check the non-root container
+        run: |
+          docker build -t png2svg:test .
+          container=$(docker run -d --rm -p 127.0.0.1:8080:8080 png2svg:test)
+          trap 'docker stop "$container"' EXIT
+          curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
