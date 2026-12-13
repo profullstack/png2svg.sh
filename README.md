@@ -60,6 +60,8 @@ codex mcp add png2svg-local -- node /absolute/path/to/png2svg.sh/src/stdio.js
 
 The GitHub Actions `test` workflow deploys `master` to the existing c0mpute app `20b5ebce4210049be676` after the studio tests and container check pass. It verifies the gateway endpoint and `https://png2svg.sh/health`.
 
+The apex A record points at the Vienna c0mpute gateway. Keep the `_c0mpute-app.png2svg.sh` TXT record set to `app=20b5ebce4210049be676`. Install `deploy/nginx-png2svg.conf` on that gateway with a Certbot webroot certificate for the apex and `www`. Nginx terminates HTTPS and passes the original host to the local c0mpute gateway on port 7777. CoinPay's browser callback is `https://png2svg.sh/auth/coinpay/callback`.
+
 The deploy job connects to the host that already owns the app. Install `deploy/png2svg-ci-deploy` as an executable there and use its absolute path as the forced command for a dedicated SSH public key in `authorized_keys` with the `restrict` option. The helper accepts the current `master` SHA and deploys with the host's c0mpute machine key and existing sealed app environment.
 
 Store the dedicated private SSH key as the `C0MPUTE_DEPLOY_SSH_KEY` Actions secret. Set the Actions variables `C0MPUTE_DEPLOY_SSH_TARGET` to the SSH user and host, `C0MPUTE_DEPLOY_SSH_PORT` to the port, `C0MPUTE_DEPLOY_KNOWN_HOSTS` to the verified host key entry, and `C0MPUTE_DEPLOY_ENABLED` to `true`. To deploy on demand, run **test** on `master` in GitHub Actions.
@@ -68,5 +70,5 @@ To deploy manually from the c0mpute owner environment:
 
 ```sh
 c0mpute apps deploy . --key machine
-curl -fsSL https://png2svg.sh/health
+curl -fsS https://png2svg.sh/health
 ```

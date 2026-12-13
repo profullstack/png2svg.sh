@@ -41,6 +41,6 @@ jobs:
       - name: Verify public health
         shell: bash
         run: |
-          curl --fail --silent --show-error --location --max-time 15 \
-            --retry 5 --retry-all-errors --retry-delay 3 --proto '=https' --proto-redir '=https' \
+          curl --fail --silent --show-error --max-time 15 \
+            --retry 5 --retry-all-errors --retry-delay 3 --proto '=https' \
             -H 'Cache-Control: no-cache' https://png2svg.sh/health | jq -e '.status == "ok"'

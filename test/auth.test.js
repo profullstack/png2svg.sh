@@ -84,6 +84,9 @@ test('CoinPay browser sign-in protects shared generation and private job results
   const app = createApp({ auth, generation })
   const brief = 'A clean bright logo'
   assert.equal((await post(app, '/api/logos', { brief })).status, 401)
+  const gateway = await app.request('/auth/coinpay', { headers: { 'X-Forwarded-Prefix': '/a/20b5ebce4210049be676' } })
+  assert.equal(gateway.headers.get('location'), new URL('auth/coinpay', publicUrl).href)
+  assert.equal(gateway.headers.get('set-cookie'), null)
   const start = await app.request('/auth/coinpay')
   const authorize = new URL(start.headers.get('location'))
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256')

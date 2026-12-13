@@ -93,6 +93,10 @@ export function createAuth({ env = process.env, fetcher = fetch } = {}) {
   function mount(app, json) {
     app.get('/auth/coinpay', async c => {
       if (!enabled) throw new RequestError(503, 'CoinPay sign-in is not configured.')
+      const prefix = c.req.header('x-forwarded-prefix')
+      if (prefix && prefix !== publicUrl.pathname.slice(0, -1)) {
+        return c.redirect(new URL('auth/coinpay', publicUrl).href)
+      }
       const flow = { state: random(), nonce: random(), verifier: random(), expires: Date.now() + 600000 }
       await setSignedCookie(c, cookieName, JSON.stringify(flow), secret, { ...cookie, maxAge: 600 })
       const authorize = endpoint('authorize')

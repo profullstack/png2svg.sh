@@ -16,5 +16,5 @@ hosts = [
 
 [app.env]
 NODE_ENV = "production"
-STUDIO_PUBLIC_URL = "https://gateway.c0mpute.com/a/20b5ebce4210049be676/"
+STUDIO_PUBLIC_URL = "https://png2svg.sh/"
 STUDIO_DB = "/data/studio.db"
