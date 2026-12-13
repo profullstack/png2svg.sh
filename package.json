@@ -16,6 +16,8 @@
     "@profullstack/ai-providers": "0.3.3",
     "@profullstack/modern-css": "0.2.0",
     "@visioncortex/vtracer": "1.0.0",
+    "d3-contour": "4.0.3",
+    "fit-curve": "0.2.0",
     "hono": "^4.13.23",
     "jose": "^6.3.1",
     "sharp": "0.35.6",
