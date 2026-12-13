@@ -63,7 +63,7 @@ async function c0mputeImage(fetcher, token, brief, pause) {
   if (started.status !== 202) throw new Error('c0mpute image request failed')
   const { id } = await started.json()
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Unexpected c0mpute job')
-  const deadline = Date.now() + 170000
+  const deadline = Date.now() + 6 * 60000
   while (Date.now() < deadline) {
     await pause(2000)
     const result = await request(fetcher, c0mputeOrigin + '/api/v1/images/' + id, headers, null, 18000)
