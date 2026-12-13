@@ -1,5 +1,5 @@
 name: test
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   studio:
     runs-on: ubuntu-latest
@@ -18,3 +18,18 @@ jobs:
           container=$(docker run -d --rm -p 127.0.0.1:8080:8080 png2svg:test)
           trap 'docker stop "$container"' EXIT
           curl --fail --silent --show-error --max-time 3 --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health
+
+  deploy:
+    name: Deploy PNG2SVG to c0mpute
+    needs: studio
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.C0MPUTE_DEPLOY_ENABLED == 'true'
+    permissions:
+      contents: read
+    uses: profullstack/.github/.github/workflows/c0mpute-app-deploy.yml@c87578c1069e9bebd7d105e4e1ebce422935665c
+    with:
+      app-id: 20b5ebce4210049be676
+      public-health-url: https://png2svg.sh/health
+    secrets:
+      identity-backup: ${{ secrets.C0MPUTE_IDENTITY_BACKUP }}
+      identity-password: ${{ secrets.C0MPUTE_DM_PASSWORD }}
+      app-secrets: ${{ secrets.C0MPUTE_APP_SECRETS }}
