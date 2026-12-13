@@ -60,17 +60,13 @@ codex mcp add png2svg-local -- node /absolute/path/to/png2svg.sh/src/stdio.js
 
 The GitHub Actions `test` workflow deploys `master` to the existing c0mpute app `20b5ebce4210049be676` after the studio tests and container check pass. It verifies the gateway endpoint and `https://png2svg.sh/health`.
 
-In **Settings → Secrets and variables → Actions**, configure these repository secrets from the production deploy environment:
+The deploy job connects to the host that already owns the app. Install `deploy/png2svg-ci-deploy` as an executable there and use its absolute path as the forced command for a dedicated SSH public key in `authorized_keys` with the `restrict` option. The helper accepts the current `master` SHA and deploys with the host's c0mpute machine key and existing sealed app environment.
 
-- `C0MPUTE_IDENTITY_BACKUP` — the encrypted JSON backup of the c0mpute identity that owns the existing app.
-- `C0MPUTE_DM_PASSWORD` — the password for that backup.
-- `C0MPUTE_APP_SECRETS` — a JSON object with the complete current set of sealed app environment values, including the CoinPay and generation settings in use.
-
-Set the repository variable `C0MPUTE_DEPLOY_ENABLED` to `true`, then run **test** on `master` in GitHub Actions for the first deployment. Later pushes to `master` deploy automatically.
+Store the dedicated private SSH key as the `C0MPUTE_DEPLOY_SSH_KEY` Actions secret. Set the Actions variables `C0MPUTE_DEPLOY_SSH_TARGET` to the SSH user and host, `C0MPUTE_DEPLOY_SSH_PORT` to the port, `C0MPUTE_DEPLOY_KNOWN_HOSTS` to the verified host key entry, and `C0MPUTE_DEPLOY_ENABLED` to `true`. To deploy on demand, run **test** on `master` in GitHub Actions.
 
 To deploy manually from the c0mpute owner environment:
 
 ```sh
-c0mpute apps deploy .
+c0mpute apps deploy . --key machine
 curl -fsSL https://png2svg.sh/health
 ```

@@ -1,23 +1,46 @@
 name: Deploy to c0mpute
 
 on:
-  push:
-    branches: ["master"]
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      ssh-key:
+        required: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   deploy:
-    uses: profullstack/.github/.github/workflows/c0mpute-app-deploy.yml@main
-    with:
-      # Set this repository variable to the app ID when updating an existing app.
-      app-id: ${{ vars.C0MPUTE_APP_ID }}
-      public-health-url: ${{ vars.C0MPUTE_PUBLIC_HEALTH_URL }}
-    secrets:
-      # Use an encrypted backup and its password from the app's c0mpute owner.
-      identity-backup: ${{ secrets.C0MPUTE_IDENTITY_BACKUP }}
-      identity-password: ${{ secrets.C0MPUTE_DM_PASSWORD }}
-      # Optional JSON object of string values. Include every secret the app uses.
-      app-secrets: ${{ secrets.C0MPUTE_APP_SECRETS }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: c0mpute-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy the tested revision from the c0mpute owner host
+        shell: bash
+        env:
+          DEPLOY_KEY: ${{ secrets.ssh-key }}
+          SSH_TARGET: ${{ vars.C0MPUTE_DEPLOY_SSH_TARGET }}
+          SSH_PORT: ${{ vars.C0MPUTE_DEPLOY_SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.C0MPUTE_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          : "${DEPLOY_KEY:?Set C0MPUTE_DEPLOY_SSH_KEY}"
+          : "${SSH_TARGET:?Set C0MPUTE_DEPLOY_SSH_TARGET}"
+          : "${SSH_PORT:?Set C0MPUTE_DEPLOY_SSH_PORT}"
+          : "${SSH_KNOWN_HOSTS:?Set C0MPUTE_DEPLOY_KNOWN_HOSTS}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY
+          ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" -p "$SSH_PORT" -- "$SSH_TARGET" "$GITHUB_SHA"
+
+      - name: Verify public health
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location --max-time 15 \
+            --retry 5 --retry-all-errors --retry-delay 3 --proto '=https' --proto-redir '=https' \
+            -H 'Cache-Control: no-cache' https://png2svg.sh/health | jq -e '.status == "ok"'

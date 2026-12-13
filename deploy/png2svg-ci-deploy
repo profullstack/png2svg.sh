@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+readonly app_id=20b5ebce4210049be676
+readonly app_owner=dc38d8f7537ae7d8fc97f7f5c6bb134eb456e13dd2d379b824961b10ea0f72f3
+readonly commit=${SSH_ORIGINAL_COMMAND:-}
+readonly c0mpute=/usr/local/bin/c0mpute
+export C0MPUTE_NO_AUTO_UPDATE=1
+
+if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'Expected a Git commit SHA.' >&2
+  exit 2
+fi
+
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/png2svg-ci
+mkdir -p "$state_dir"
+exec 9>"$state_dir/deploy.lock"
+flock -w 600 9
+
+owner_file=${XDG_DATA_HOME:-$HOME/.local/share}/c0mpute/apps/owner/png2svg.json
+if [[ $("$c0mpute" git key) != "$app_owner" ]] || ! jq -e --arg id "$app_id" --arg owner "$app_owner" \
+  '.record.app_id == $id and .record.owner == $owner and (.secrets.env | length > 0)' "$owner_file" >/dev/null; then
+  echo 'The expected c0mpute app and its sealed environment must be configured on this host.' >&2
+  exit 1
+fi
+
+checkout=$(mktemp -d)
+trap 'rm -rf "$checkout"' EXIT
+git -C "$checkout" init -q
+git -C "$checkout" fetch -q --depth=1 --no-tags https://github.com/profullstack/png2svg.sh.git refs/heads/master
+if [[ $(git -C "$checkout" rev-parse FETCH_HEAD) != "$commit" ]]; then
+  echo 'The requested commit is no longer at the tip of master.' >&2
+  exit 1
+fi
+git -C "$checkout" checkout -q --detach FETCH_HEAD
+
+deployed_id=$("$c0mpute" apps deploy "$checkout" --name png2svg --key machine)
+if [[ "$deployed_id" != "$app_id" ]]; then
+  echo 'The deployment reported an unexpected c0mpute app ID.' >&2
+  exit 1
+fi
+printf 'Deployed %s to https://gateway.c0mpute.com/a/%s/\n' "$commit" "$deployed_id"
