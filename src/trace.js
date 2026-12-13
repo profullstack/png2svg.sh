@@ -2,6 +2,8 @@ import { convertPixels } from '@visioncortex/vtracer'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { fitGradients } from './trace-gradients.js'
+import { refineLogo } from './trace-refinement.js'
+import { closerTrace, traceColorRegions } from './trace-color-regions.js'
 
 export const maxPngBytes = 2 * 1024 * 1024
 export const uploadPngBytes = 480 * 1024
@@ -45,12 +47,13 @@ function tracePixels(rgba) {
   // VTracer only keys pixels with zero alpha, so even barely visible pixels
   // would otherwise become opaque shapes and compete with the logo colors.
   const logo = partial <= opaque / 8
-  if (!clear || !opaque || !(logo ? hasCoverage : hasFaintPixels)) return rgba
+  if (!clear || !opaque) return { pixels: rgba, logo: false }
+  if (!(logo ? hasCoverage : hasFaintPixels)) return { pixels: rgba, logo }
   const pixels = Buffer.from(rgba)
   for (let i = 3; i < pixels.length; i += 4) {
     pixels[i] = logo ? (rgba[i] >= 128 ? 255 : 0) : (rgba[i] < 32 ? 0 : rgba[i])
   }
-  return pixels
+  return { pixels, logo }
 }
 
 export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
@@ -69,7 +72,8 @@ export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
     throw new RequestError(400, 'Use a valid PNG with at most 16.7 million pixels.')
   }
   const { width, height } = source.info
-  let svg = convertPixels(tracePixels(source.data), width, height, {
+  const { pixels, logo } = tracePixels(source.data)
+  const options = {
     preset: 'poster',
     colorPrecision: 7,
     layerDifference: 20,
@@ -80,7 +84,8 @@ export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
     simplify: 0.75,
     pathPrecision: 2,
     optimize: 1,
-  })
+  }
+  let svg = convertPixels(pixels, width, height, options)
   if (!svg.includes('<path')) throw new RequestError(422, 'The image has no visible shapes to trace.')
   if (Buffer.byteLength(svg) > maxSvgBytes) {
     throw new RequestError(422, 'The SVG is too large. Try fewer colors or a simpler source image.')
@@ -88,6 +93,26 @@ export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
   if (colors >= 8) {
     const shaded = await fitGradients(svg, source.data, width, height)
     if (Buffer.byteLength(shaded) <= maxSvgBytes) svg = shaded
+  }
+  if (logo) {
+    const refined = await refineLogo(svg, source.data, width, height, smooth)
+    if (Buffer.byteLength(refined) <= maxSvgBytes) svg = refined
+    if (svg.includes('id="trace-gradient-') && width * height <= 1_800_000) {
+      try {
+        // Smooth color ramps can split into thin bands under color clustering.
+        // Only keep the alternative if its rendered appearance matches better.
+        const alternate = traceColorRegions(pixels, width, height, options)
+        if (alternate && Buffer.byteLength(alternate) <= maxSvgBytes) {
+          const shaded = await fitGradients(alternate, source.data, width, height)
+          const candidate = await refineLogo(shaded, source.data, width, height, smooth)
+          if (Buffer.byteLength(candidate) <= maxSvgBytes) {
+            svg = await closerTrace(svg, candidate, source.data, width, height)
+          }
+        }
+      } catch {
+        // The original trace is already complete and within the output limit.
+      }
+    }
   }
   return { svg, width, height }
 }

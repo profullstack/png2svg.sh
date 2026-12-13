@@ -150,6 +150,32 @@ test('PNG tracing keeps native logo dimensions and fits editable gradients throu
   }
 })
 
+test('PNG tracing preserves sharp contours and intentionally translucent details', async () => {
+  const input = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220">
+    <path fill="#0012dd" d="M25 30h98l62 75-38 48Z"/>
+    <path fill="#00cda8" d="M123 30h62l72 73-72 2Z"/>
+    <path fill="#4488ee" opacity=".38" d="M201 147 221 123h24l-19 24Z"/>
+    <path fill="#111741" fill-rule="evenodd" d="M284 40h85v110h-85zM304 60v70h45V60z"/>
+  </svg>`)).png().toBuffer()
+  const app = createApp()
+  for (const smooth of [true, false]) {
+    const response = await send(app, '/api/trace', { png: input.toString('base64'), smooth })
+    assert.equal(response.status, 200)
+    const { svg } = await response.json()
+    assert.match(svg, /<clipPath id="trace-outline">/)
+    assert.match(svg, /fill-opacity="0\.[0-9]+"/)
+    assert.doesNotMatch(svg, /<image\b/)
+
+    const rendered = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer()
+    const alphaAt = (x, y) => rendered[(y * 400 + x) * 4 + 3]
+    assert.equal(alphaAt(55, 29), 0)
+    assert.equal(alphaAt(55, 31), 255)
+    assert.equal(alphaAt(175, 96), 255, 'the accent leaves the opaque areas opaque')
+    assert.ok(alphaAt(222, 136) > 60 && alphaAt(222, 136) < 135, 'the highlight retains its opacity')
+    assert.equal(alphaAt(315, 90), 0, 'the counter inside the dark shape stays open')
+  }
+})
+
 test('c0mpute PNG generation polls, traces, and exposes both formats', async () => {
   const id = '12345678-1234-4321-8765-123456789abc'
   const paths = []
