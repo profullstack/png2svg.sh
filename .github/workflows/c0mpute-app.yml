@@ -1,0 +1,23 @@
+name: Deploy to c0mpute
+
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: profullstack/.github/.github/workflows/c0mpute-app-deploy.yml@main
+    with:
+      # Set this repository variable to the app ID when updating an existing app.
+      app-id: ${{ vars.C0MPUTE_APP_ID }}
+      public-health-url: ${{ vars.C0MPUTE_PUBLIC_HEALTH_URL }}
+    secrets:
+      # Use an encrypted backup and its password from the app's c0mpute owner.
+      identity-backup: ${{ secrets.C0MPUTE_IDENTITY_BACKUP }}
+      identity-password: ${{ secrets.C0MPUTE_DM_PASSWORD }}
+      # Optional JSON object of string values. Include every secret the app uses.
+      app-secrets: ${{ secrets.C0MPUTE_APP_SECRETS }}
