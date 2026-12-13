@@ -52,9 +52,19 @@ codex mcp add png2svg-local -- node /absolute/path/to/png2svg.sh/src/stdio.js
 
 ## Deploy
 
-The c0mpute manifest binds the app to `png2svg.sh`. Deploy from an authorized c0mpute owner identity, then point the domain at the gateway and set its `_c0mpute-app` TXT to `app=<app_id>`.
+The GitHub Actions `test` workflow deploys `master` to the existing c0mpute app `20b5ebce4210049be676` after the studio tests and container check pass. It verifies the gateway endpoint and `https://png2svg.sh/health`.
+
+In **Settings → Secrets and variables → Actions**, configure these repository secrets from the production deploy environment:
+
+- `C0MPUTE_IDENTITY_BACKUP` — the encrypted JSON backup of the c0mpute identity that owns the existing app.
+- `C0MPUTE_DM_PASSWORD` — the password for that backup.
+- `C0MPUTE_APP_SECRETS` — a JSON object with the complete current set of sealed app environment values, including the CoinPay and generation settings in use.
+
+Set the repository variable `C0MPUTE_DEPLOY_ENABLED` to `true`, then run **test** on `master` in GitHub Actions for the first deployment. Later pushes to `master` deploy automatically.
+
+To deploy manually from the c0mpute owner environment:
 
 ```sh
 c0mpute apps deploy .
-curl -fsS https://png2svg.sh/health
+curl -fsSL https://png2svg.sh/health
 ```
