@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { C0mputeProvider, extractJson } from '@profullstack/ai-providers'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { maxPngBytes, optionsSchema, RequestError, tracePng } from './trace.js'
@@ -79,10 +80,20 @@ async function c0mputeImage(fetcher, token, brief, pause) {
 
 async function renderConcept(text) {
   if (typeof text !== 'string' || text.length > 24000) throw new Error('Invalid logo design')
-  const design = designSchema.parse(JSON.parse(text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '')))
+  const design = designSchema.parse(extractJson(text))
   const paths = design.paths.map(({ fill, d }) => '<path fill="' + fill + '" d="' + d + '"/>').join('')
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">' + paths + '</svg>'
   return sharp(Buffer.from(svg)).png().toBuffer()
+}
+
+async function c0mputeConcept(fetcher, token, brief, env) {
+  const models = env.C0MPUTE_MODELS?.split(',').map(model => model.trim()).filter(Boolean)
+  const provider = new C0mputeProvider({
+    apiKey: token, models, fetch: fetcher, timeoutMs: 100000, stallMs: 35000,
+    anyModel: true,
+  })
+  const result = await provider.generate({ system, user: brief, maxTokens: 1900, temperature: 0.3 })
+  return renderConcept(result.text)
 }
 
 async function claudeImage(fetcher, token, brief, model) {
@@ -107,14 +118,20 @@ async function codexImage(fetcher, token, brief, model) {
 export function createGeneration({ env = process.env, fetcher = fetch, pause = delay } = {}) {
   const active = new Map()
   const keepMs = 10 * 60000
+  const c0mputeKey = env.PNG2SVG_C0MPUTE_KEY || env.C0MPUTE_API_KEY
+  const sharedConfigured = Boolean(c0mputeKey || env.PNG2SVG_CLAUDE_KEY || env.PNG2SVG_CODEX_KEY)
 
-  function start(input) {
+  function start(input, actor) {
     const { brief, keys = {}, ...settings } = generationSchema.parse(input)
+    const shared = actor?.shared === true
     const routes = [
-      ['c0mpute', keys.c0mpute || env.PNG2SVG_C0MPUTE_KEY, token => c0mputeImage(fetcher, token, brief, pause)],
-      ['Claude', keys.claude || env.PNG2SVG_CLAUDE_KEY, token => claudeImage(fetcher, token, brief, env.PNG2SVG_CLAUDE_MODEL || 'claude-sonnet-4-6')],
-      ['Codex', keys.codex || env.PNG2SVG_CODEX_KEY, token => codexImage(fetcher, token, brief, env.PNG2SVG_CODEX_MODEL || 'gpt-5.3-codex')],
+      ['c0mpute', keys.c0mpute || (shared && c0mputeKey), token => token.startsWith('ik_live_')
+        ? c0mputeConcept(fetcher, token, brief, env) : c0mputeImage(fetcher, token, brief, pause)],
+      ['Claude', keys.claude || (shared && env.PNG2SVG_CLAUDE_KEY), token => claudeImage(fetcher, token, brief, env.PNG2SVG_CLAUDE_MODEL || 'claude-sonnet-4-6')],
+      ['Codex', keys.codex || (shared && env.PNG2SVG_CODEX_KEY), token => codexImage(fetcher, token, brief, env.PNG2SVG_CODEX_MODEL || 'gpt-5.3-codex')],
     ].filter(([, token]) => token)
+    if (!routes.length && sharedConfigured && !actor) throw new RequestError(401, 'Sign in with CoinPay to use Profullstack AI.')
+    if (!routes.length && sharedConfigured && !shared) throw new RequestError(403, 'This CoinPay account has no access to Profullstack AI. Add a provider key to continue.')
     if (!routes.length) throw new RequestError(503, 'Add a c0mpute, Claude, or Codex API key to generate a logo.')
     const now = Date.now()
     for (const [id, job] of active) if (job.expiresAt <= now) active.delete(id)
@@ -122,7 +139,7 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
       throw new RequestError(429, 'The studio is busy. Try again in a minute.')
     }
     const id = randomUUID()
-    const job = { id, status: 'pending', provider: routes[0][0], expiresAt: now + keepMs }
+    const job = { id, status: 'pending', provider: routes[0][0], expiresAt: now + keepMs, owner: actor?.subject }
     active.set(id, job)
 
     async function run() {
@@ -147,12 +164,14 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
     return { id, status: job.status, provider: job.provider }
   }
 
-  function get(id) {
+  function get(id, actor) {
     const job = active.get(id)
-    if (!job || job.expiresAt <= Date.now()) throw new RequestError(404, 'This generation job has expired or does not exist.')
-    const { expiresAt, ...visible } = job
+    if (!job || job.expiresAt <= Date.now() || (job.owner && job.owner !== actor?.subject)) {
+      throw new RequestError(404, 'This generation job has expired or does not exist.')
+    }
+    const { expiresAt, owner, ...visible } = job
     return visible
   }
 
-  return { start, get }
+  return { start, get, sharedConfigured }
 }

@@ -4,7 +4,7 @@ Generate a logo PNG from a design brief or upload an existing PNG. VTracer turns
 
 ## Run locally
 
-Use Node.js 22 or newer.
+Use Node.js 22.13 or newer.
 
 ```sh
 npm ci
@@ -17,9 +17,25 @@ The studio runs at http://localhost:8080. The CLI writes SVG paths without overw
 
 ## Generation
 
-The studio tries c0mpute image generation, followed by Claude and Codex when their keys are available. The fallbacks design bounded, flat-color logo geometry and rasterize it to PNG before tracing. The UI reports the provider that supplied the result. Set the optional app secrets `PNG2SVG_C0MPUTE_KEY`, `PNG2SVG_CLAUDE_KEY`, and `PNG2SVG_CODEX_KEY`, or enter your own provider keys for a request. `PNG2SVG_CLAUDE_MODEL` and `PNG2SVG_CODEX_MODEL` override the default models.
+Sign in with CoinPay to use the studio's c0mpute key if your CoinPay account is authorized. The studio uses c0mpute first, followed by Claude and Codex when their keys are available. The Profullstack Infernet key uses peer inference to design flat-color geometry and render it as a PNG before tracing. A c0mpute image API key can generate the PNG directly. The UI reports the provider that supplied the result.
+
+Set the optional sealed app secrets `C0MPUTE_API_KEY`, `PNG2SVG_CLAUDE_KEY`, and `PNG2SVG_CODEX_KEY`, or enter your own provider keys for a request. `C0MPUTE_MODELS`, `PNG2SVG_CLAUDE_MODEL`, and `PNG2SVG_CODEX_MODEL` override the default models.
 
 Credentials entered in the web studio are used for the request in memory. Generated files are held in memory for ten minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
+
+## CoinPay sign-in
+
+The browser uses OAuth 2.1 with S256 PKCE, state, and a verified OpenID Connect token. The CLI prints a CoinPay verification link and device code, which also works over SSH.
+
+```sh
+npm install -g https://github.com/profullstack/png2svg.sh.git
+png2svg login
+png2svg whoami
+png2svg generate "An interlocking geometric symbol for a CRM" logo.svg
+png2svg logout
+```
+
+Register a confidential CoinPay web client for `<STUDIO_PUBLIC_URL>auth/coinpay/callback` and a public device client with the device-code grant. Set `COINPAY_OAUTH_CLIENT_ID`, `COINPAY_OAUTH_CLIENT_SECRET`, and `COINPAY_CLI_CLIENT_ID` as app secrets. Set `COINPAY_ALLOWED_SUBS` to the comma-separated CoinPay subject IDs approved to use the studio's shared providers. SQLite sessions are stored at `STUDIO_DB` on the c0mpute state volume.
 
 ## Penpot
 

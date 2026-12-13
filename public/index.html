@@ -14,7 +14,11 @@
 <body>
   <header class="top">
     <a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="36">png2svg<span>.sh</span></a>
-    <a class="api" href="https://github.com/profullstack/png2svg.sh">CLI &amp; MCP</a>
+    <nav class="top-links" aria-label="Studio">
+      <a class="api" href="https://github.com/profullstack/png2svg.sh">CLI &amp; MCP</a>
+      <a class="secondary" id="coinpay-login" href="auth/coinpay" hidden>Sign in with CoinPay</a>
+      <button class="secondary" id="coinpay-logout" type="button" hidden>Sign out</button>
+    </nav>
   </header>
   <main>
     <div class="intro">
@@ -31,6 +35,7 @@
           <div id="generate-fields">
             <label for="brief">Design brief</label>
             <textarea id="brief" rows="6" maxlength="1200" placeholder="A sharp, geometric mark for a CRM that books its own calls. Dark ink with a single coral accent."></textarea>
+            <p id="ai-access" class="status" hidden></p>
             <details>
               <summary>Provider keys</summary>
               <p>c0mpute generates the image first. Claude and Codex are optional fallbacks.</p>
