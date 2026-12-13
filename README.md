@@ -21,6 +21,12 @@ Sign in with CoinPay to use the studio's c0mpute key if your CoinPay account is 
 
 Set the optional sealed app secrets `C0MPUTE_API_KEY`, `PNG2SVG_CLAUDE_KEY`, and `PNG2SVG_CODEX_KEY`, or enter your own provider keys for a request. `PNG2SVG_CLAUDE_MODEL` and `PNG2SVG_CODEX_MODEL` override the fallback models. The studio sends PNG uploads up to 10 MB in chunks sized for the c0mpute gateway.
 
+### Paid uploads and history
+
+Guests can trace PNGs up to 10 MB. Signed-in users can pay $1 per file to trace PNGs up to 50 MB through CoinPay. The studio checks payment with CoinPay before opening a larger upload. Uploads bind to the selected PNG's size and SHA-256 digest.
+
+Seal `COINPAY_BUSINESS_ID`, `COINPAY_API_KEY`, and `COINPAY_WEBHOOK_SECRET` and register the `api/coinpay/webhook` path under `STUDIO_PUBLIC_URL`. Checkout uses USDC on Solana. Orders, payment status, and finished SVGs are stored in `STUDIO_DB` on the c0mpute state volume and follow the signed-in CoinPay account across devices. In-progress uploads can be retried with the same PNG after signing in again.
+
 Credentials entered in the web studio are used for the request in memory. Generated files are held in memory for ten minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
 
 ## CoinPay sign-in

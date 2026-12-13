@@ -7,8 +7,9 @@ import { createAuth } from './auth.js'
 import { createGeneration } from './generate.js'
 import { createMcp } from './mcp.js'
 import { penpotOptions, sendToPenpot } from './penpot.js'
-import { optionsSchema, RequestError, tracePng, traceSchema } from './trace.js'
+import { maxUploadBytes, optionsSchema, RequestError, tracePng, traceSchema } from './trace.js'
 import { createUploads } from './uploads.js'
+import { createPaidUploads, maxPaidUploadBytes, orderSchema } from './paid-uploads.js'
 
 const uploadTraceSchema = optionsSchema.extend({ uploadId: z.uuid() })
 
@@ -31,7 +32,7 @@ async function json(c) {
   }
 }
 
-export function createApp({ generation = createGeneration(), penpot = sendToPenpot, auth = createAuth() } = {}) {
+export function createApp({ generation = createGeneration(), penpot = sendToPenpot, auth = createAuth(), paid = createPaidUploads() } = {}) {
   const app = new Hono()
   const uploads = createUploads()
   app.onError((error, c) => {
@@ -61,11 +62,35 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
       signedIn: Boolean(actor),
       sharedAi: Boolean(actor?.shared && generation.sharedConfigured),
       sharedConfigured: generation.sharedConfigured,
+      paidUploads: paid.configured,
     })
   })
+  app.post('/api/orders', async c => {
+    return c.json(await paid.start(auth.actor(c)?.subject, orderSchema.parse(await json(c))), 201)
+  })
+  app.get('/api/orders', async c => {
+    const offset = z.coerce.number().int().min(0).max(1_000_000).default(0).parse(c.req.query('offset'))
+    return c.json(await paid.history(auth.actor(c)?.subject, offset))
+  })
+  app.get('/api/orders/:id', async c => {
+    return c.json(await paid.status(auth.actor(c)?.subject, z.uuid().parse(c.req.param('id'))))
+  })
+  app.get('/api/orders/:id/svg', c => {
+    const { svg } = paid.artwork(auth.actor(c)?.subject, z.uuid().parse(c.req.param('id')))
+    return c.body(svg, 200, { 'Content-Type': 'image/svg+xml', 'Content-Disposition': 'attachment; filename="png2svg.svg"' })
+  })
+  app.post('/api/coinpay/webhook', async c => {
+    await paid.webhook(Buffer.from(await c.req.arrayBuffer()), c.req.header('X-CoinPay-Signature'))
+    return c.json({ received: true })
+  })
   app.post('/api/uploads', async c => {
-    const { bytes } = z.strictObject({ bytes: z.number().int().positive() }).parse(await json(c))
-    return c.json(uploads.start(bytes), 201)
+    const { bytes, orderId } = z.strictObject({
+      bytes: z.number().int().positive(), orderId: z.uuid().optional(),
+    }).parse(await json(c))
+    if (bytes > maxPaidUploadBytes) throw new RequestError(413, 'Choose a PNG up to 50 MB.')
+    if (bytes > maxUploadBytes && !orderId) throw new RequestError(402, 'PNGs over 10 MB require a $1 payment.')
+    const order = orderId && await paid.authorizeUpload(auth.actor(c)?.subject, orderId, bytes)
+    return c.json(uploads.start(bytes, order), 201)
   })
   app.put('/api/uploads/:id', async c => {
     const id = z.uuid().parse(c.req.param('id'))
@@ -73,13 +98,23 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
     if (c.req.header('content-type') !== 'application/octet-stream') {
       throw new RequestError(415, 'Use application/octet-stream for a PNG chunk.')
     }
-    return c.json(uploads.append(id, offset, Buffer.from(await c.req.arrayBuffer())))
+    return c.json(uploads.append(id, offset, Buffer.from(await c.req.arrayBuffer()), auth.actor(c)?.subject))
   })
+  async function traceUpload(c, uploadId, settings) {
+    const { png, order } = uploads.completed(uploadId, auth.actor(c)?.subject)
+    if (!order) return tracePng(png, settings)
+    try {
+      const saved = paid.verifyFile(order.subject, order.id, png)
+      return saved ?? paid.save(order.subject, order.id, await tracePng(png, settings, maxPaidUploadBytes))
+    } finally {
+      uploads.discard(uploadId, order.subject)
+    }
+  }
   app.post('/api/trace', async c => {
     const input = await json(c)
     if (input?.uploadId) {
       const { uploadId, ...settings } = uploadTraceSchema.parse(input)
-      return c.json(await tracePng(uploads.completed(uploadId), settings))
+      return c.json(await traceUpload(c, uploadId, settings))
     }
     const { png, ...settings } = traceSchema.parse(input)
     return c.json(await tracePng(Buffer.from(png, 'base64'), settings))
@@ -88,6 +123,11 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
   app.get('/api/logos/:id', c => c.json(generation.get(z.uuid().parse(c.req.param('id')), auth.actor(c))))
   app.post('/api/penpot', async c => {
     const input = await json(c)
+    if (input?.orderId) {
+      const { orderId, ...connection } = penpotOptions.extend({ orderId: z.uuid() }).parse(input)
+      const { svg } = paid.artwork(auth.actor(c)?.subject, orderId)
+      return c.json(await penpot(svg, connection))
+    }
     if (input?.id) {
       const { id, ...connection } = penpotOptions.extend({ id: z.uuid() }).parse(input)
       const result = generation.get(id, auth.actor(c))
@@ -96,7 +136,7 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
     }
     if (input?.uploadId) {
       const { uploadId, colors, smooth, ...connection } = uploadTraceSchema.extend(penpotOptions.shape).parse(input)
-      const { svg } = await tracePng(uploads.completed(uploadId), { colors, smooth })
+      const { svg } = await traceUpload(c, uploadId, { colors, smooth })
       return c.json(await penpot(svg, connection))
     }
     const { png, colors, smooth, ...connection } = traceSchema.extend(penpotOptions.shape).parse(input)

@@ -72,3 +72,21 @@ button:disabled { opacity: .55; cursor: default; }
   .top { gap: .8rem; flex-wrap: wrap; }
   .studio { grid-template-columns: minmax(0, 1fr); }
 }
+.history-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.history-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid currentColor;
+  border-color: --alpha(currentColor, .18);
+}
+.history-list li div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.history-list li p { margin: .25rem 0 0; }
+#history { margin-block-start: 1.5rem; }

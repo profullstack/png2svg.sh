@@ -70,18 +70,20 @@ async function c0mputeImage(fetcher, token, brief, pause) {
   if (started.status !== 202) throw new Error('c0mpute image request failed')
   const { id } = await started.json()
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Unexpected c0mpute job')
-  const deadline = Date.now() + 6 * 60000
+  const deadline = Date.now() + 15 * 60000
   while (Date.now() < deadline) {
     await pause(2000)
     const result = await request(fetcher, endpoint + '/' + id, headers, null, 18000)
     if (result.status === 200 && /^image\/(?:png|jpeg|webp)(?:;|$)/i.test(result.headers.get('content-type') || '')) {
       const image = await readBytes(result, maxPngBytes)
-      return sharp(image, { limitInputPixels: 4_000_000 }).png().toBuffer()
+      const png = await sharp(image, { limitInputPixels: 4_000_000 }).png().toBuffer()
+      if (png.length > maxPngBytes) throw new RequestError(413, 'The rendered PNG is too large to preview.')
+      return png
     }
     await result.body?.cancel()
     if (![202, 502, 503, 504].includes(result.status)) throw new Error('c0mpute image job failed')
   }
-  throw new Error('c0mpute image job timed out')
+  throw new RequestError(504, 'The c0mpute image worker did not finish within 15 minutes. Try again later.')
 }
 
 async function renderConcept(text) {
@@ -132,7 +134,7 @@ async function codexImage(fetcher, token, brief, model) {
 
 export function createGeneration({ env = process.env, fetcher = fetch, pause = delay } = {}) {
   const active = new Map()
-  const keepMs = 10 * 60000
+  const keepMs = 20 * 60000
   const c0mputeKey = env.PNG2SVG_C0MPUTE_KEY || env.C0MPUTE_API_KEY
   const sharedConfigured = Boolean(c0mputeKey || env.PNG2SVG_CLAUDE_KEY || env.PNG2SVG_CODEX_KEY)
 
