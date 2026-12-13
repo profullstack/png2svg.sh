@@ -18,6 +18,7 @@ const assets = {
   '/style.css': ['../public/style.css', 'text/css; charset=utf-8'],
   '/app.js': ['../public/app.js', 'text/javascript; charset=utf-8'],
   '/modern.css': ['../node_modules/@profullstack/modern-css/modern.css', 'text/css; charset=utf-8'],
+  '/functions.css': ['../node_modules/@profullstack/modern-css/functions.css', 'text/css; charset=utf-8'],
   '/mark.svg': ['../public/mark.svg', 'image/svg+xml'],
 }
 
