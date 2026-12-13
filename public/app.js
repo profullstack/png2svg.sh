@@ -36,7 +36,10 @@ async function request(path, data, method = data ? 'POST' : 'GET') {
   const headers = sessionHeaders()
   const binary = data instanceof Blob
   if (data) headers.set('Content-Type', binary ? 'application/octet-stream' : 'application/json')
-  const response = await fetch(path, { method, headers, body: binary ? data : JSON.stringify(data) })
+  const response = await fetch(path, {
+    method, headers, body: binary ? data : JSON.stringify(data),
+    signal: binary ? AbortSignal.timeout(20_000) : undefined,
+  })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
     const error = new Error(payload.error || 'The operation failed.')
@@ -152,10 +155,23 @@ async function upload(file, line, orderId) {
   const { id, chunkBytes } = await request('api/uploads', { bytes: file.size, orderId })
   for (let offset = 0; offset < file.size; offset += chunkBytes) {
     const part = file.slice(offset, offset + chunkBytes)
-    const { received } = await request('api/uploads/' + id + '?offset=' + offset, part, 'PUT')
+    const { received } = await uploadChunk('api/uploads/' + id + '?offset=' + offset, part)
     message(line, 'Uploading PNG… ' + Math.round(received * 100 / file.size) + '%')
   }
   return id
+}
+
+async function uploadChunk(path, part) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request(path, part, 'PUT')
+    } catch (error) {
+      const temporary = error instanceof TypeError || error.name === 'TimeoutError' ||
+        [408, 429, 502, 503, 504].includes(error.status)
+      if (!temporary || attempt === 3) throw error
+      await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt))
+    }
+  }
 }
 
 async function trace(settings) {
