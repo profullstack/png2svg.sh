@@ -121,6 +121,35 @@ test('uploaded logos keep clean outlines, adjoining colors and transparent cutou
   }
 })
 
+test('PNG tracing keeps native logo dimensions and fits editable gradients through alpha noise', async () => {
+  const width = 2172
+  const height = 724
+  const input = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <defs><linearGradient id="blue"><stop stop-color="#0027ef"/><stop offset="1" stop-color="#00acf8"/></linearGradient></defs>
+    <path fill="#020827" opacity=".05" d="M0 0h${width}v${height}H0z"/>
+    <path fill="url(#blue)" d="M90 550 450 145h650L720 550Z"/>
+    <circle fill="#07113c" cx="1450" cy="355" r="135"/>
+  </svg>`)).png().toBuffer()
+  const response = await send(createApp(), '/api/trace', { png: input.toString('base64') })
+  assert.equal(response.status, 200)
+  const output = await response.json()
+  assert.equal(output.width, width)
+  assert.equal(output.height, height)
+  assert.match(output.svg, /<linearGradient\b/)
+  assert.doesNotMatch(output.svg, /<image\b/)
+
+  const rendered = await sharp(Buffer.from(output.svg)).ensureAlpha().raw().toBuffer()
+  const original = await sharp(input).ensureAlpha().raw().toBuffer()
+  const at = (pixels, x, y) => pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)
+  assert.equal(at(rendered, 50, 50)[3], 0)
+  for (const x of [430, 600, 760]) {
+    const result = at(rendered, x, 340)
+    const expected = at(original, x, 340)
+    assert.equal(result[3], 255)
+    assert.ok(Math.abs(result[1] - expected[1]) < 18, 'the SVG should preserve the local gradient color')
+  }
+})
+
 test('c0mpute PNG generation polls, traces, and exposes both formats', async () => {
   const id = '12345678-1234-4321-8765-123456789abc'
   const paths = []
