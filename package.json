@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.13" },
   "bin": { "png2svg": "./src/cli.js" },
   "scripts": {
     "start": "node src/server.js",
@@ -13,9 +13,11 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@profullstack/ai-providers": "0.3.3",
     "@profullstack/modern-css": "0.2.0",
     "@visioncortex/vtracer": "1.0.0",
     "hono": "^4.13.23",
+    "jose": "^6.3.1",
     "sharp": "0.35.6",
     "zod": "4.6.7"
   }

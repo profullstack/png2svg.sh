@@ -20,7 +20,7 @@ function tool(handler) {
   }
 }
 
-export function createMcp(generation) {
+export function createMcp(generation, actor) {
   const mcp = new McpServer({ name: 'png2svg.sh', version: '0.1.0' })
   mcp.registerTool('convert_png_to_svg', {
     description: 'Trace a base64 PNG into editable SVG paths using VTracer.',
@@ -30,12 +30,12 @@ export function createMcp(generation) {
   mcp.registerTool('generate_logo', {
     description: 'Start a logo generation job. c0mpute generates the PNG first, with Claude and Codex as configured fallbacks. Poll get_logo.',
     inputSchema: generationSchema.shape,
-  }, tool(generation.start))
+  }, tool(input => generation.start(input, actor)))
   mcp.registerTool('get_logo', {
     description: 'Read a generation job by its ID, returning base64 PNG and editable SVG when complete.',
     inputSchema: { id: z.uuid() },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, tool(({ id }) => generation.get(id)))
+  }, tool(({ id }) => generation.get(id, actor)))
   mcp.registerTool('send_logo_to_penpot', {
     description: 'Trace a PNG and insert the SVG as an editable group in the specified connected Penpot session.',
     inputSchema: { ...traceSchema.shape, ...penpotOptions.shape },

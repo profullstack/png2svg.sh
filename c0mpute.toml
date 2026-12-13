@@ -2,6 +2,8 @@
 name = "png2svg"
 port = 8080
 health = "/health"
+state = "/data"
+snapshot_secs = 30
 memory_mb = 512
 cpus = 1
 replicas = 2
@@ -14,3 +16,5 @@ hosts = [
 
 [app.env]
 NODE_ENV = "production"
+STUDIO_PUBLIC_URL = "https://gateway.c0mpute.com/a/20b5ebce4210049be676/"
+STUDIO_DB = "/data/studio.db"

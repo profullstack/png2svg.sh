@@ -24,6 +24,8 @@ a { color: inherit; }
 .brand img { margin-right: .3rem; }
 .brand span { color: var(--accent); margin-left: -.48rem; }
 .api { color: var(--soft); font-size: .9rem; text-underline-offset: 4px; }
+.top-links { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; justify-content: flex-end; }
+#ai-access { margin-top: .65rem; }
 .intro { margin: clamp(2.2rem, 6vw, 4.5rem) 0 1.6rem; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(2.8rem, 7vw, 5.4rem); font-size: --fluid(2.8rem, 5.4rem); line-height: .98; letter-spacing: -.085em; }
@@ -67,5 +69,6 @@ button:disabled { opacity: .55; cursor: default; }
 .exports { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
 @media (max-width: 745px) {
   .top, main { width: min(100% - 1.5rem, 1110px); }
+  .top { gap: .8rem; flex-wrap: wrap; }
   .studio { grid-template-columns: minmax(0, 1fr); }
 }

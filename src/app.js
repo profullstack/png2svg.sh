@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z, ZodError } from 'zod'
+import { createAuth } from './auth.js'
 import { createGeneration } from './generate.js'
 import { createMcp } from './mcp.js'
 import { penpotOptions, sendToPenpot } from './penpot.js'
@@ -27,7 +28,7 @@ async function json(c) {
   }
 }
 
-export function createApp({ generation = createGeneration(), penpot = sendToPenpot } = {}) {
+export function createApp({ generation = createGeneration(), penpot = sendToPenpot, auth = createAuth() } = {}) {
   const app = new Hono()
   app.onError((error, c) => {
     if (error instanceof RequestError) return c.json({ error: error.message }, error.status)
@@ -39,24 +40,36 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
     c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('Referrer-Policy', 'no-referrer')
+    c.header('Cross-Origin-Opener-Policy', 'noopener-allow-popups')
     c.header('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
     await next()
   })
   const limit = bodyLimit({ maxSize: 690 * 1024, onError: c => c.json({ error: 'The request is too large.' }, 413) })
   app.use('/api/*', limit)
   app.use('/mcp', limit)
+  app.use('/auth/*', bodyLimit({ maxSize: 8192, onError: c => c.json({ error: 'The request is too large.' }, 413) }))
   app.get('/health', c => c.json({ status: 'ok' }))
+  auth.mount(app, json)
+  app.get('/api/session', c => {
+    const actor = auth.actor(c)
+    return c.json({
+      coinpay: auth.enabled,
+      signedIn: Boolean(actor),
+      sharedAi: Boolean(actor?.shared && generation.sharedConfigured),
+      sharedConfigured: generation.sharedConfigured,
+    })
+  })
   app.post('/api/trace', async c => {
     const { png, ...settings } = traceSchema.parse(await json(c))
     return c.json(await tracePng(Buffer.from(png, 'base64'), settings))
   })
-  app.post('/api/logos', async c => c.json(generation.start(await json(c)), 202))
-  app.get('/api/logos/:id', c => c.json(generation.get(z.uuid().parse(c.req.param('id')))))
+  app.post('/api/logos', async c => c.json(generation.start(await json(c), auth.actor(c)), 202))
+  app.get('/api/logos/:id', c => c.json(generation.get(z.uuid().parse(c.req.param('id')), auth.actor(c))))
   app.post('/api/penpot', async c => {
     const input = await json(c)
     if (input?.id) {
       const { id, ...connection } = penpotOptions.extend({ id: z.uuid() }).parse(input)
-      const result = generation.get(id)
+      const result = generation.get(id, auth.actor(c))
       if (result.status !== 'done') throw new RequestError(409, 'The logo is still being generated.')
       return c.json(await penpot(result.svg, connection))
     }
@@ -66,7 +79,7 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
   })
   app.post('/mcp', async c => {
     const body = await json(c)
-    const mcp = createMcp(generation)
+    const mcp = createMcp(generation, auth.actor(c))
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await mcp.connect(transport)
     try {
