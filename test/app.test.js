@@ -169,8 +169,12 @@ test('a paid 50 MB PNG verifies the receipt and syncs its private SVG history', 
       assert.equal(order.business_id, merchant)
       assert.equal(options.headers['Idempotency-Key'], order.metadata.png2svg_order_id)
       invoice = { ...order, id: 'invoice-50', status: 'pending', currency: 'USDC_SOL' }
+      return Response.json({ success: true, payment: invoice }, { status: 201 })
     }
-    return Response.json({ success: true, payment: invoice })
+    assert.equal(new URL(url).pathname, '/api/payments/' + invoice.id)
+    const payment = { id: invoice.id, status: invoice.status, amount: invoice.amount_usd,
+      currency: 'USD', blockchain: invoice.currency }
+    return Response.json({ success: true, payment })
   } })
   const paid = makePaid()
   const app = createApp({ paid, auth })

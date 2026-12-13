@@ -79,9 +79,10 @@ export function createPaidUploads({ env = process.env, fetcher = fetch } = {}) {
   async function refresh(row) {
     if (row.state !== 'pending' || !row.payment_id) return row
     const payment = await coinPay(encodeURIComponent(row.payment_id))
-    if (payment.id !== row.payment_id || payment.business_id !== business ||
-        Number(payment.amount_usd) !== priceUsd || String(payment.currency).toUpperCase() !== currency ||
-        payment.metadata?.png2svg_order_id !== row.id) {
+    // CoinPay's public status response omits the private merchant and order metadata.
+    // The invoice ID was bound to this order by the authenticated create response.
+    if (payment.id !== row.payment_id || Number(payment.amount) !== priceUsd ||
+        payment.currency !== 'USD' || String(payment.blockchain).toUpperCase() !== currency) {
       throw new RequestError(502, 'CoinPay did not verify this payment.')
     }
     const status = String(payment.status).toLowerCase()
@@ -129,8 +130,11 @@ export function createPaidUploads({ env = process.env, fetcher = fetch } = {}) {
             redirect_url: redirect.href,
             expires_in_minutes: 60,
           }, id)
-          if (typeof payment.id !== 'string' || !paymentId.test(payment.id)) {
-            throw new RequestError(502, 'CoinPay did not return a checkout.')
+          if (typeof payment.id !== 'string' || !paymentId.test(payment.id) ||
+              payment.business_id !== business || Number(payment.amount_usd) !== priceUsd ||
+              String(payment.currency).toUpperCase() !== currency ||
+              payment.metadata?.png2svg_order_id !== id) {
+            throw new RequestError(502, 'CoinPay did not verify this checkout.')
           }
           db.prepare('UPDATE paid_png_orders SET payment_id = ? WHERE id = ? AND payment_id IS NULL')
             .run(payment.id, id)
