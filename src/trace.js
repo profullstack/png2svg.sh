@@ -23,9 +23,9 @@ export class RequestError extends Error {
   }
 }
 
-export async function tracePng(png, settings = {}) {
+export async function tracePng(png, settings = {}, maxBytes = maxUploadBytes) {
   const { colors, smooth } = optionsSchema.parse(settings)
-  if (png.length > maxUploadBytes) throw new RequestError(413, 'Choose a PNG up to 10 MB.')
+  if (png.length > maxBytes) throw new RequestError(413, 'The PNG exceeds the upload size limit.')
   if (!png.subarray(0, 8).equals(magic)) throw new RequestError(400, 'Upload a PNG image.')
   let source
   try {

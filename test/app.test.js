@@ -2,9 +2,14 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { crc32 } from 'node:zlib'
+import { createHash, createHmac } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { createGeneration } from '../src/generate.js'
+import { createPaidUploads } from '../src/paid-uploads.js'
 
 const png = await sharp(Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><path fill="#d8424b" d="M10 10h52v52H10z"/></svg>',
@@ -13,6 +18,21 @@ const base64 = png.toString('base64')
 const send = (app, path, body, headers) => app.request(path, {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
 })
+
+function paddedPng(bytes) {
+  const parts = [png.subarray(0, -12)]
+  for (let left = bytes - png.length; left > 0;) {
+    const length = Math.min(left, 512 * 1024)
+    const chunk = Buffer.alloc(length)
+    chunk.writeUInt32BE(length - 12, 0)
+    chunk.write('vpAg', 4, 'ascii')
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), length - 4)
+    parts.push(chunk)
+    left -= length
+  }
+  parts.push(png.subarray(-12))
+  return Buffer.concat(parts)
+}
 
 async function waitForLogo(app, id) {
   let job
@@ -98,23 +118,12 @@ test('the shared Infernet key requests diffusion and rejects a solid black logo'
 test('a 10 MB PNG works through gateway-sized chunks, including Penpot', async () => {
   const app = createApp({ penpot: async svg => ({ sent: svg.includes('<path') }) })
   const bytes = 10 * 1024 * 1024
-  assert.equal((await send(app, '/api/uploads', { bytes: bytes + 1 })).status, 413)
+  assert.equal((await send(app, '/api/uploads', { bytes: bytes + 1 })).status, 402)
   const response = await send(app, '/api/uploads', { bytes })
   assert.equal(response.status, 201)
   const { id, chunkBytes } = await response.json()
   // Pad a valid small PNG with ancillary chunks before IEND.
-  const parts = [png.subarray(0, -12)]
-  for (let left = bytes - png.length; left > 0;) {
-    const length = Math.min(left, 512 * 1024)
-    const chunk = Buffer.alloc(length)
-    chunk.writeUInt32BE(length - 12, 0)
-    chunk.write('vpAg', 4, 'ascii')
-    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), length - 4)
-    parts.push(chunk)
-    left -= length
-  }
-  parts.push(png.subarray(-12))
-  const padded = Buffer.concat(parts)
+  const padded = paddedPng(bytes)
   assert.equal(padded.length, bytes)
   const append = offset => app.request('/api/uploads/' + id + '?offset=' + offset, {
     method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' },
@@ -133,6 +142,86 @@ test('a 10 MB PNG works through gateway-sized chunks, including Penpot', async (
   assert.match((await traced.json()).svg, /<path/)
   const penpot = await send(app, '/api/penpot', { uploadId: id, sessionId: 'logo-session' })
   assert.deepEqual(await penpot.json(), { sent: true })
+})
+
+test('a paid 50 MB PNG verifies the receipt and syncs its private SVG history', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'png2svg-paid-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const merchant = 'png2svg-merchant'
+  const secret = 'test-webhook-signing-key'
+  const env = { STUDIO_DB: join(dir, 'studio.db'), COINPAY_API_KEY: 'merchant-test-key',
+    COINPAY_BUSINESS_ID: merchant, COINPAY_WEBHOOK_SECRET: secret }
+  const buyer = { Authorization: 'Bearer alice' }
+  const other = { Authorization: 'Bearer bob' }
+  const auth = { enabled: true, mount() {}, actor: c => {
+    const subject = c.req.header('authorization')?.split(' ')[1]
+    return subject ? { subject } : null
+  } }
+  let invoice
+  let invoices = 0
+  const makePaid = () => createPaidUploads({ env, fetcher: async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer merchant-test-key')
+    if (options.method === 'POST') {
+      invoices++
+      const order = JSON.parse(options.body)
+      assert.equal(order.amount_usd, 1)
+      assert.equal(order.currency, 'usdc_sol')
+      assert.equal(order.business_id, merchant)
+      assert.equal(options.headers['Idempotency-Key'], order.metadata.png2svg_order_id)
+      invoice = { ...order, id: 'invoice-50', status: 'pending', currency: 'USDC_SOL' }
+    }
+    return Response.json({ success: true, payment: invoice })
+  } })
+  const paid = makePaid()
+  const app = createApp({ paid, auth })
+  const file = paddedPng(50 * 1024 * 1024)
+  const order = { name: 'mark.png', bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') }
+  assert.equal((await send(app, '/api/orders', order)).status, 401)
+  assert.equal((await send(app, '/api/uploads', { bytes: order.bytes + 1 })).status, 413)
+  const opened = await (await send(app, '/api/orders', order, buyer)).json()
+  assert.equal(opened.checkoutUrl, 'https://coinpayportal.com/pay/invoice-50')
+  assert.equal((await (await send(app, '/api/orders', order, buyer)).json()).id, opened.id)
+  assert.equal(invoices, 1)
+  const upload = { bytes: order.bytes, orderId: opened.id }
+  assert.equal((await send(app, '/api/uploads', upload, buyer)).status, 402)
+  assert.equal((await send(app, '/api/uploads', upload, other)).status, 404)
+  invoice.status = 'confirmed'
+  invoice.amount_usd = 0.01
+  assert.equal((await send(app, '/api/uploads', upload, buyer)).status, 502)
+  invoice.amount_usd = 1
+  const notification = JSON.stringify({ business_id: merchant, type: 'payment.confirmed', data: { payment_id: invoice.id } })
+  const timestamp = Math.floor(Date.now() / 1000)
+  const hmac = createHmac('sha256', secret).update(timestamp + '.' + notification).digest('hex')
+  const callback = await app.request('/api/coinpay/webhook', {
+    method: 'POST', body: notification, headers: { 'X-CoinPay-Signature': 't=' + timestamp + ',v1=' + hmac },
+  })
+  assert.equal(callback.status, 200)
+  const permitted = await send(app, '/api/uploads', upload, buyer)
+  assert.equal(permitted.status, 201)
+  const { id, chunkBytes } = await permitted.json()
+  for (let offset = 0; offset < file.length; offset += chunkBytes) {
+    const chunk = await app.request('/api/uploads/' + id + '?offset=' + offset, {
+      method: 'PUT', headers: { ...buyer, 'Content-Type': 'application/octet-stream' },
+      body: file.subarray(offset, offset + chunkBytes),
+    })
+    assert.equal(chunk.status, 200)
+  }
+  assert.equal((await send(app, '/api/trace', { uploadId: id }, other)).status, 404)
+  const trace = await send(app, '/api/trace', { uploadId: id }, buyer)
+  assert.equal(trace.status, 200)
+  assert.match((await trace.json()).svg, /<path/)
+  paid.close()
+
+  const reopened = makePaid()
+  t.after(() => reopened.close())
+  const fresh = createApp({ paid: reopened, auth })
+  const history = await (await fresh.request('/api/orders', { headers: buyer })).json()
+  assert.equal(history.orders[0].state, 'done')
+  assert.equal(history.orders[0].name, 'mark.png')
+  assert.equal((await (await fresh.request('/api/orders', { headers: other })).json()).orders.length, 0)
+  const asset = '/api/orders/' + opened.id + '/svg'
+  assert.equal((await fresh.request(asset, { headers: other })).status, 404)
+  assert.match(await (await fresh.request(asset, { headers: buyer })).text(), /<path/)
 })
 
 test('configured fallback order is c0mpute then Claude then Codex', async () => {
