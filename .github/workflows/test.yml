@@ -12,12 +12,29 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --check public/app.js
-      - name: Check the non-root container
+      - name: Check the non-root server on a restored state volume
         run: |
           docker build -t png2svg:test .
-          container=$(docker run -d --rm -p 127.0.0.1:8080:8080 png2svg:test)
-          trap 'docker stop "$container"' EXIT
-          curl --fail --silent --show-error --max-time 3 --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health
+          state=$(docker volume create)
+          trap 'if [ -n "${container:-}" ]; then docker stop "$container"; fi; docker volume rm "$state"' EXIT
+          docker run --rm -v "$state:/data" --entrypoint sh png2svg:test -ec '
+            node -e "const db = new (require(\"node:sqlite\").DatabaseSync)(\"/data/studio.db\"); db.exec(\"CREATE TABLE restored (value TEXT)\"); db.close()"
+            chown node:node /data/studio.db
+            chmod 600 /data/studio.db
+            chown root:root /data
+            chmod 755 /data
+          '
+          container=$(docker run -d --rm --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges -v "$state:/data" -e STUDIO_DB=/data/studio.db \
+            -p 127.0.0.1::8080 png2svg:test)
+          health=$(docker port "$container" 8080/tcp)
+          curl --fail --silent --show-error --max-time 3 --retry 8 --retry-all-errors --retry-delay 1 "http://$health/health"
+          docker exec "$container" awk '/^Uid:/ { exit ($2 != 1000) }' /proc/1/status
+          docker exec -u node "$container" node -e '
+            const db = new (require("node:sqlite").DatabaseSync)(process.env.STUDIO_DB)
+            db.prepare("INSERT INTO restored VALUES (?)").run("ok")
+            db.close()
+          '
 
   deploy:
     name: Deploy PNG2SVG to c0mpute
