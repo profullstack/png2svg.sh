@@ -281,6 +281,7 @@ test('a public upload link survives restart and gives guests the original PNG an
   const shared = await send(app, '/api/shares', { uploadId, ...settings })
   assert.equal(shared.status, 201)
   const { path } = await shared.json()
+  assert.match(path, /^share\/[0-9a-f-]+\/$/)
   assert.deepEqual(await (await send(app, '/api/shares', { uploadId, ...settings })).json(), { path })
 
   const reopened = createShares({ env })
