@@ -25,8 +25,8 @@ function traceRing(ring, smooth, compact) {
   const size = points.length
   if (size < 5) return ''
   if (smooth && compact) {
-    const circle = fitCircle(points)
-    if (circle) return circle
+    const ellipse = fitEllipse(points)
+    if (ellipse) return ellipse
   }
   const reach = Math.min(5, Math.floor((size - 1) / 2))
   const turns = points.map(([x, y], i) => {
@@ -103,7 +103,7 @@ function curveSamples(run) {
   return samples
 }
 
-function fitCircle(points) {
+function fitEllipse(points) {
   if (points.length < 28) return ''
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
   for (const [x, y] of points) {
@@ -112,18 +112,18 @@ function fitCircle(points) {
     top = Math.min(top, y)
     bottom = Math.max(bottom, y)
   }
-  const width = right - left
-  const height = bottom - top
-  if (Math.abs(width - height) > 1.2) return ''
   const x = (right + left) / 2
   const y = (bottom + top) / 2
-  const radius = points.reduce((sum, [px, py]) => sum + Math.hypot(px - x, py - y), 0) / points.length
-  if (radius < 5 || points.some(([px, py]) => Math.abs(Math.hypot(px - x, py - y) - radius) > 0.65)) return ''
+  const rx = (right - left) / 2
+  const ry = (bottom - top) / 2
+  if (Math.min(rx, ry) < 5) return ''
+  const major = Math.max(rx, ry)
+  if (points.some(([px, py]) => Math.abs(Math.hypot((px - x) / rx, (py - y) / ry) - 1) * major > 0.9)) return ''
 
   const n = value => Number(value.toFixed(2))
-  const start = `${n(x - radius)},${n(y)}`
-  const opposite = `${n(x + radius)},${n(y)}`
-  const arc = `A${n(radius)},${n(radius)} 0 1 0 `
+  const start = `${n(left)},${n(y)}`
+  const opposite = `${n(right)},${n(y)}`
+  const arc = `A${n(rx)},${n(ry)} 0 1 0 `
   return `M${start}${arc}${opposite}${arc}${start}Z`
 }
 
