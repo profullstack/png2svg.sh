@@ -213,6 +213,41 @@ test('c0mpute PNG generation polls, traces, and exposes both formats', async () 
   assert.deepEqual(Buffer.from(await (await app.request('/' + path + 'logo.png')).arrayBuffer()), Buffer.from(job.png, 'base64'))
 })
 
+test('a queued c0mpute logo remains available past the original render deadline', async t => {
+  let now = Date.now()
+  let polls = 0
+  t.mock.method(Date, 'now', () => now)
+  const waiting = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const generation = createGeneration({
+    env: {},
+    pause: async () => {
+      if (polls === 1) {
+        waiting.resolve()
+        await resume.promise
+        now += 16 * 60000
+      }
+    },
+    fetcher: async (_url, { method }) => {
+      if (method === 'POST') return Response.json({ id: '12345678-1234-4321-8765-123456789abc' }, { status: 202 })
+      polls++
+      if (polls === 1) return Response.json({ stage: 'queued' }, { status: 202 })
+      return new Response(png, { headers: { 'Content-Type': 'image/png' } })
+    },
+  })
+  const app = createApp({ generation })
+  const started = await send(app, '/api/logos', { brief: 'A geometric symbol', keys: { c0mpute: 'mock-c0mpute' } })
+  const { id } = await started.json()
+  await waiting.promise
+  const pending = await (await app.request('/api/logos/' + id)).json()
+  assert.equal(pending.stage, 'queued')
+  resume.resolve()
+  const result = await waitForLogo(app, id)
+  assert.equal(result.status, 'done')
+  assert.equal(result.stage, undefined)
+  assert.match(result.svg, /<path/)
+})
+
 test('the shared Infernet key requests diffusion and rejects a solid black logo', async () => {
   const id = '12345678-1234-4321-8765-123456789abc'
   const black = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#000' } }).png().toBuffer()

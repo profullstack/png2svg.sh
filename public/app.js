@@ -150,8 +150,11 @@ async function generate(settings) {
   }
   let job = await request('api/logos', { brief, keys, ...settings })
   while (job.status === 'pending') {
-    message(status, job.provider === 'c0mpute' ? 'c0mpute is drawing the logo. This can take a few minutes.' : job.provider + ' is designing the logo.')
-    await new Promise(resolve => setTimeout(resolve, 1600))
+    const queued = job.stage === 'queued'
+    const drawing = job.provider === 'c0mpute' ? 'c0mpute is drawing the logo. This can take a few minutes.'
+      : job.provider + ' is designing the logo.'
+    message(status, queued ? 'Waiting for a c0mpute image worker. Keep this tab open.' : drawing)
+    await new Promise(resolve => setTimeout(resolve, queued ? 5000 : 1600))
     job = await request('api/logos/' + job.id)
   }
   if (job.status !== 'done') throw new Error(job.error)
