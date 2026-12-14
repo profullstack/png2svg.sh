@@ -148,25 +148,25 @@ export function createApp({
         if (order) uploads.discard(uploadId, actor?.subject)
       }
     }
-    return c.json({ path: `s/${id}/` }, 201)
+    return c.json({ path: `share/${id}/` }, 201)
   })
 
-  // A trailing slash keeps the page and its assets usable on c0mpute's gateway paths too.
-  app.get('/s/:id', c => c.redirect(`${z.uuid().parse(c.req.param('id'))}/`))
-  app.get('/s/:id/', async c => {
+  // The c0mpute gateway reserves /s for its own static hosting routes.
+  app.get('/share/:id', c => c.redirect(`${z.uuid().parse(c.req.param('id'))}/`))
+  app.get('/share/:id/', async c => {
     const id = z.uuid().parse(c.req.param('id'))
     const { parts } = shares.get(id)
     c.header('X-Robots-Tag', 'noindex')
     return c.html((await readFile(sharePage, 'utf8')).replace('data-png-parts=""', `data-png-parts="${parts}"`))
   })
-  app.get('/s/:id/logo.svg', c => {
+  app.get('/share/:id/logo.svg', c => {
     const svg = shares.svg(z.uuid().parse(c.req.param('id')))
     return c.body(svg, 200, {
       'Content-Type': 'image/svg+xml', 'Content-Security-Policy': "sandbox; default-src 'none'",
       'X-Robots-Tag': 'noindex',
     })
   })
-  app.get('/s/:id/logo.png', c => {
+  app.get('/share/:id/logo.png', c => {
     const id = z.uuid().parse(c.req.param('id'))
     const { parts } = shares.get(id)
     const part = c.req.query('part')
