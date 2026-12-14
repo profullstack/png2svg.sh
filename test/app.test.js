@@ -157,6 +157,7 @@ test('PNG tracing preserves sharp contours and intentionally translucent details
     <path fill="#00cda8" d="M123 30h62l72 73-72 2Z"/>
     <path fill="#4488ee" opacity=".38" d="M201 147 221 123h24l-19 24Z"/>
     <path fill="#111741" fill-rule="evenodd" d="M284 40h85v110h-85zM304 60v70h45V60z"/>
+    <circle cx="320" cy="185" r="17" fill="#111741"/>
   </svg>`)).png().toBuffer()
   const app = createApp()
   for (const smooth of [true, false]) {
@@ -166,6 +167,7 @@ test('PNG tracing preserves sharp contours and intentionally translucent details
     assert.match(svg, /<clipPath id="trace-outline">/)
     assert.match(svg, /fill-opacity="0\.[0-9]+"/)
     assert.doesNotMatch(svg, /<image\b/)
+    if (smooth) assert.match(svg, /A(?:16\.\d+|17(?:\.\d+)?),(?:16\.\d+|17(?:\.\d+)?) 0 1 0 /)
 
     const rendered = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer()
     const alphaAt = (x, y) => rendered[(y * 400 + x) * 4 + 3]
@@ -174,6 +176,8 @@ test('PNG tracing preserves sharp contours and intentionally translucent details
     assert.equal(alphaAt(175, 96), 255, 'the accent leaves the opaque areas opaque')
     assert.ok(alphaAt(222, 136) > 60 && alphaAt(222, 136) < 135, 'the highlight retains its opacity')
     assert.equal(alphaAt(315, 90), 0, 'the counter inside the dark shape stays open')
+    assert.equal(alphaAt(320, 169), 255)
+    assert.equal(alphaAt(320, 167), 0)
   }
 })
 

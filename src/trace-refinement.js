@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { traceContours } from './trace-contours.js'
+import { contourPolygons, fitContour } from './trace-contours.js'
 
 const pathElement = /<path\b[^>]*\bd="([^"]+)"[^>]*\bfill="([^"]+)"[^>]*\/>/g
 
@@ -9,8 +9,9 @@ export async function refineLogo(svg, rgba, width, height, smooth) {
 
   const alpha = new Uint8Array(width * height)
   for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]
-  const outlines = traceContours(alpha, width, height, 128, smooth)
-  if (!outlines.length || outlines.length > 255) return svg
+  const polygons = contourPolygons(alpha, width, height, 128)
+  if (!polygons.length || polygons.length > 255) return svg
+  const outlines = polygons.map(polygon => fitContour(polygon, smooth))
 
   const root = svg.match(/<svg\b[^>]*>/)?.[0]
   if (!root) return svg
@@ -50,7 +51,7 @@ export async function refineLogo(svg, rgba, width, height, smooth) {
     if (size < 90 || squares.some((sum, c) => sum / size - (color[c] / size) ** 2 > 90)) continue
     for (const [trace, overlap] of votes) {
       if (!trace || overlap < 0.94 * size || overlap < 0.94 * sizes[trace - 1]) continue
-      replacements.set(trace - 1, outlines[index])
+      replacements.set(trace - 1, smooth ? fitContour(polygons[index], true, true) : outlines[index])
       isolated.add(index)
     }
   }
@@ -110,7 +111,7 @@ async function translucentAccents(root, rgba, alpha, width, height, smooth) {
   for (let p = 0; p < alpha.length; p++) {
     if (middle(p) && offsets.some(offset => seed[p + offset])) support[p] = 1
   }
-  const outlines = traceContours(support, width, height, 0.5, smooth, 90)
+  const outlines = contourPolygons(support, width, height, 0.5, 90).map(polygon => fitContour(polygon, smooth))
   if (!outlines.length || outlines.length > 64) return empty
 
   const mask = await labelPaths(root, outlines)

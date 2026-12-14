@@ -9,17 +9,25 @@ function ringArea(ring) {
   return Math.abs(sum) / 2
 }
 
-export function traceContours(values, width, height, threshold, smooth, minArea = 4) {
+export function contourPolygons(values, width, height, threshold, minArea = 4) {
   return contours().size([width, height]).contour(values, threshold).coordinates
     .filter(polygon => ringArea(polygon[0]) > minArea)
-    .map(polygon => polygon.filter(ring => ringArea(ring) > 4).map(ring => traceRing(ring, smooth)).join(''))
-    .filter(Boolean)
+    .map(polygon => polygon.filter(ring => ring.length >= 6 && ringArea(ring) > 4))
+    .filter(polygon => polygon.length)
 }
 
-function traceRing(ring, smooth) {
+export function fitContour(polygon, smooth, compact = false) {
+  return polygon.map(ring => traceRing(ring, smooth, compact)).join('')
+}
+
+function traceRing(ring, smooth, compact) {
   const points = ring.slice(0, -1)
   const size = points.length
   if (size < 5) return ''
+  if (smooth && compact) {
+    const ellipse = fitEllipse(points)
+    if (ellipse) return ellipse
+  }
   const reach = Math.min(5, Math.floor((size - 1) / 2))
   const turns = points.map(([x, y], i) => {
     const [lx, ly] = points[(i + size - reach) % size]
@@ -71,10 +79,52 @@ function traceRing(ring, smooth) {
     if (!smooth || lines.length === 1) {
       for (const point of lines) d += 'L' + coords(point)
     } else {
-      for (const [, a, b, c] of fitCurve(run, 0.65)) d += `C${coords(a)} ${coords(b)} ${coords(c)}`
+      const samples = compact ? curveSamples(run) : run
+      const tolerance = Math.min(1.1, 0.75 + run.length / 200)
+      const error = compact && samples !== run ? tolerance ** 2 : 0.65
+      for (const [, a, b, c] of fitCurve(samples, error)) d += `C${coords(a)} ${coords(b)} ${coords(c)}`
     }
   }
   return d + 'Z'
+}
+
+function curveSamples(run) {
+  if (run.length < 8) return run
+  // Average away marching-squares pixel steps without moving the corners.
+  const samples = [run[0]]
+  const stride = Math.max(2, Math.min(8, Math.floor(run.length / 12)))
+  for (let i = stride; i < run.length - 2; i += stride) {
+    samples.push(run[i].map((value, axis) => (
+      run[i - 2][axis] + 4 * run[i - 1][axis] + 6 * value +
+      4 * run[i + 1][axis] + run[i + 2][axis]
+    ) / 16))
+  }
+  samples.push(run.at(-1))
+  return samples
+}
+
+function fitEllipse(points) {
+  if (points.length < 28) return ''
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  for (const [x, y] of points) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+  }
+  const x = (right + left) / 2
+  const y = (bottom + top) / 2
+  const rx = (right - left) / 2
+  const ry = (bottom - top) / 2
+  if (Math.min(rx, ry) < 5) return ''
+  const major = Math.max(rx, ry)
+  if (points.some(([px, py]) => Math.abs(Math.hypot((px - x) / rx, (py - y) / ry) - 1) * major > 0.9)) return ''
+
+  const n = value => Number(value.toFixed(2))
+  const start = `${n(left)},${n(y)}`
+  const opposite = `${n(right)},${n(y)}`
+  const arc = `A${n(rx)},${n(ry)} 0 1 0 `
+  return `M${start}${arc}${opposite}${arc}${start}Z`
 }
 
 function fitLine(run) {
