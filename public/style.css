@@ -67,6 +67,7 @@ button:disabled { opacity: .55; cursor: default; }
 .empty p { color: #37313c; font-weight: 660; margin-top: .55rem; }
 .stage > img { max-width: 100%; max-height: min(48vh, 410px); }
 .exports { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .85rem; }
+.share-link, .share-status { margin-top: .75rem; }
 @media (max-width: 745px) {
   .top, main { width: min(100% - 1.5rem, 1110px); }
   .top { gap: .8rem; flex-wrap: wrap; }

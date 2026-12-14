@@ -10,6 +10,7 @@ import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { createGeneration } from '../src/generate.js'
 import { createPaidUploads } from '../src/paid-uploads.js'
+import { createShares } from '../src/shares.js'
 
 const png = await sharp(Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><path fill="#d8424b" d="M10 10h52v52H10z"/></svg>',
@@ -201,6 +202,11 @@ test('c0mpute PNG generation polls, traces, and exposes both formats', async () 
   assert.match(job.svg, /<path/)
   assert.ok(Buffer.from(job.png, 'base64').subarray(0, 8).equals(png.subarray(0, 8)))
   assert.deepEqual(paths, ['https://c0mpute.com/api/v1/images', ...Array(2).fill('https://c0mpute.com/api/v1/images/' + id)])
+  const shared = await send(app, '/api/shares', { generationId: job.id })
+  assert.equal(shared.status, 201)
+  const { path } = await shared.json()
+  assert.equal(await (await app.request('/' + path + 'logo.svg')).text(), job.svg)
+  assert.deepEqual(Buffer.from(await (await app.request('/' + path + 'logo.png')).arrayBuffer()), Buffer.from(job.png, 'base64'))
 })
 
 test('the shared Infernet key requests diffusion and rejects a solid black logo', async () => {
@@ -255,6 +261,41 @@ test('a 10 MB PNG works through gateway-sized chunks, including Penpot', async (
   assert.match((await traced.json()).svg, /<path/)
   const penpot = await send(app, '/api/penpot', { uploadId: id, sessionId: 'logo-session' })
   assert.deepEqual(await penpot.json(), { sent: true })
+})
+
+test('a public upload link survives restart and gives guests the original PNG and SVG', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'png2svg-shares-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const env = { STUDIO_DB: join(dir, 'studio.db') }
+  const shares = createShares({ env })
+  t.after(() => shares.close())
+  const app = createApp({ shares })
+  const { id: uploadId } = await (await send(app, '/api/uploads', { bytes: png.length })).json()
+  assert.equal((await send(app, '/api/shares', { uploadId })).status, 409)
+  const append = await app.request('/api/uploads/' + uploadId + '?offset=0', {
+    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: png,
+  })
+  assert.equal(append.status, 200)
+  const settings = { colors: 4, smooth: false }
+  const traced = await (await send(app, '/api/trace', { uploadId, ...settings })).json()
+  const shared = await send(app, '/api/shares', { uploadId, ...settings })
+  assert.equal(shared.status, 201)
+  const { path } = await shared.json()
+  assert.deepEqual(await (await send(app, '/api/shares', { uploadId, ...settings })).json(), { path })
+
+  const reopened = createShares({ env })
+  t.after(() => reopened.close())
+  const guest = createApp({ shares: reopened })
+  const page = await guest.request('/' + path)
+  assert.equal(page.status, 200)
+  assert.equal(page.headers.get('X-Robots-Tag'), 'noindex')
+  assert.match(await page.text(), /Shared artwork/)
+  const vector = await guest.request('/' + path + 'logo.svg')
+  assert.equal(vector.headers.get('Content-Type'), 'image/svg+xml')
+  assert.equal(await vector.text(), traced.svg)
+  const raster = await guest.request('/' + path + 'logo.png')
+  assert.equal(raster.headers.get('Content-Type'), 'image/png')
+  assert.deepEqual(Buffer.from(await raster.arrayBuffer()), png)
 })
 
 test('a paid 50 MB PNG verifies the receipt and syncs its private SVG history', async t => {
@@ -338,7 +379,39 @@ test('a paid 50 MB PNG verifies the receipt and syncs its private SVG history', 
   assert.equal((await (await fresh.request('/api/orders', { headers: other })).json()).orders.length, 0)
   const asset = '/api/orders/' + opened.id + '/svg'
   assert.equal((await fresh.request(asset, { headers: other })).status, 404)
-  assert.match(await (await fresh.request(asset, { headers: buyer })).text(), /<path/)
+  const svg = await (await fresh.request(asset, { headers: buyer })).text()
+  assert.match(svg, /<path/)
+
+  assert.equal((await send(fresh, '/api/uploads', upload, buyer)).status, 409)
+  const forShare = { ...upload, forShare: true }
+  assert.equal((await send(fresh, '/api/uploads', forShare, other)).status, 404)
+  const sharing = await send(fresh, '/api/uploads', forShare, buyer)
+  assert.equal(sharing.status, 201)
+  const { id: shareUpload } = await sharing.json()
+  for (let offset = 0; offset < file.length; offset += chunkBytes) {
+    const chunk = await fresh.request('/api/uploads/' + shareUpload + '?offset=' + offset, {
+      method: 'PUT', headers: { ...buyer, 'Content-Type': 'application/octet-stream' },
+      body: file.subarray(offset, offset + chunkBytes),
+    })
+    assert.equal(chunk.status, 200)
+  }
+  assert.equal((await send(fresh, '/api/shares', { uploadId: shareUpload }, other)).status, 404)
+  const shared = await send(fresh, '/api/shares', { uploadId: shareUpload }, buyer)
+  assert.equal(shared.status, 201)
+  const { path } = await shared.json()
+  assert.equal(await (await fresh.request('/' + path + 'logo.svg')).text(), svg)
+  const page = await (await fresh.request('/' + path)).text()
+  const parts = Number(/data-png-parts="(\d+)"/.exec(page)[1])
+  const digest = createHash('sha256')
+  assert.ok(parts > 1)
+  for (let part = 0; part < parts; part++) {
+    const response = await fresh.request('/' + path + 'logo.png?part=' + part)
+    assert.equal(response.status, 200)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.ok(bytes.length <= 4 * 1024 * 1024)
+    digest.update(bytes)
+  }
+  assert.equal(digest.digest('hex'), order.sha256)
 })
 
 test('configured fallback order is c0mpute then Claude then Codex', async () => {

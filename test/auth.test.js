@@ -110,6 +110,7 @@ test('CoinPay browser sign-in protects shared generation and private job results
   assert.equal(started.status, 202)
   const { id } = await started.json()
   assert.equal((await app.request('/api/logos/' + id)).status, 404)
+  assert.equal((await post(app, '/api/shares', { generationId: id })).status, 404)
   assert.equal((await app.request('/api/logos/' + id, { headers: { Authorization: 'Bearer ' + token } })).status, 200)
   assert.equal((await post(app, '/api/auth/logout', {}, token)).status, 200)
   assert.equal((await post(app, '/api/logos', { brief }, token)).status, 401)
