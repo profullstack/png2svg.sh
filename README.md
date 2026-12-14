@@ -29,6 +29,10 @@ Seal `COINPAY_BUSINESS_ID`, `COINPAY_API_KEY`, and `COINPAY_WEBHOOK_SECRET` and 
 
 Credentials entered in the web studio are used for the request in memory. Generated files are held in memory for ten minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
 
+### Public share links
+
+Choose **Share publicly** on a result to create a link anyone can open to preview the artwork and download the original PNG and the SVG. The studio stores shared files in `STUDIO_DB` so links survive app restarts. Large PNG downloads use chunks to fit through the c0mpute gateway.
+
 ## CoinPay sign-in
 
 The browser uses OAuth 2.1 with S256 PKCE, state, and a verified OpenID Connect token. The CLI prints a CoinPay verification link and device code, which also works over SSH.

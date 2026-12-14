@@ -151,21 +151,21 @@ export function createPaidUploads({ env = process.env, fetcher = fetch } = {}) {
     return publicOrder(await refresh(owned(subject, id)))
   }
 
-  async function authorizeUpload(subject, id, bytes) {
+  async function authorizeUpload(subject, id, bytes, forShare = false) {
     const order = await refresh(owned(subject, id))
-    if (order.state === 'done') throw new RequestError(409, 'This PNG is already available in your history.')
-    if (order.state !== 'paid') throw new RequestError(402, 'Complete the $1 CoinPay payment before uploading.')
+    if (order.state === 'done' && !forShare) throw new RequestError(409, 'This PNG is already available in your history.')
+    if (order.state !== 'paid' && order.state !== 'done') throw new RequestError(402, 'Complete the $1 CoinPay payment before uploading.')
     if (bytes !== order.bytes) throw new RequestError(400, 'Select the same PNG used for this order.')
     return { id: order.id, subject: order.subject }
   }
 
   function verifyFile(subject, id, png) {
     const row = owned(subject, id)
-    if (row.state === 'done') return { svg: row.svg, width: row.width, height: row.height }
-    if (row.state !== 'paid') throw new RequestError(402, 'Complete the $1 CoinPay payment first.')
+    if (row.state !== 'paid' && row.state !== 'done') throw new RequestError(402, 'Complete the $1 CoinPay payment first.')
     if (png.length !== row.bytes || createHash('sha256').update(png).digest('hex') !== row.sha256) {
       throw new RequestError(400, 'Select the same PNG used for this order.')
     }
+    if (row.state === 'done') return { svg: row.svg, width: row.width, height: row.height }
   }
 
   function save(subject, id, result) {

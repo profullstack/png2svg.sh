@@ -10,13 +10,17 @@ import { penpotOptions, sendToPenpot } from './penpot.js'
 import { maxUploadBytes, optionsSchema, RequestError, tracePng, traceSchema } from './trace.js'
 import { createUploads } from './uploads.js'
 import { createPaidUploads, maxPaidUploadBytes, orderSchema } from './paid-uploads.js'
+import { createShares } from './shares.js'
 
 const uploadTraceSchema = optionsSchema.extend({ uploadId: z.uuid() })
+const shareSchema = z.union([z.strictObject({ generationId: z.uuid() }), uploadTraceSchema])
+const sharePage = new URL('../public/share.html', import.meta.url)
 
 const assets = {
   '/': ['../public/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['../public/style.css', 'text/css; charset=utf-8'],
   '/app.js': ['../public/app.js', 'text/javascript; charset=utf-8'],
+  '/share.js': ['../public/share.js', 'text/javascript; charset=utf-8'],
   '/modern.css': ['../node_modules/@profullstack/modern-css/modern.css', 'text/css; charset=utf-8'],
   '/functions.css': ['../node_modules/@profullstack/modern-css/functions.css', 'text/css; charset=utf-8'],
   '/mark.svg': ['../public/mark.svg', 'image/svg+xml'],
@@ -33,7 +37,10 @@ async function json(c) {
   }
 }
 
-export function createApp({ generation = createGeneration(), penpot = sendToPenpot, auth = createAuth(), paid = createPaidUploads() } = {}) {
+export function createApp({
+  generation = createGeneration(), penpot = sendToPenpot, auth = createAuth(),
+  paid = createPaidUploads(), shares = createShares(),
+} = {}) {
   const app = new Hono()
   const uploads = createUploads()
   app.onError((error, c) => {
@@ -85,12 +92,12 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
     return c.json({ received: true })
   })
   app.post('/api/uploads', async c => {
-    const { bytes, orderId } = z.strictObject({
-      bytes: z.number().int().positive(), orderId: z.uuid().optional(),
+    const { bytes, orderId, forShare } = z.strictObject({
+      bytes: z.number().int().positive(), orderId: z.uuid().optional(), forShare: z.boolean().optional(),
     }).parse(await json(c))
     if (bytes > maxPaidUploadBytes) throw new RequestError(413, 'Choose a PNG up to 50 MB.')
     if (bytes > maxUploadBytes && !orderId) throw new RequestError(402, 'PNGs over 10 MB require a $1 payment.')
-    const order = orderId && await paid.authorizeUpload(auth.actor(c)?.subject, orderId, bytes)
+    const order = orderId && await paid.authorizeUpload(auth.actor(c)?.subject, orderId, bytes, forShare)
     return c.json(uploads.start(bytes, order), 201)
   })
   app.put('/api/uploads/:id', async c => {
@@ -122,6 +129,54 @@ export function createApp({ generation = createGeneration(), penpot = sendToPenp
   })
   app.post('/api/logos', async c => c.json(generation.start(await json(c), auth.actor(c)), 202))
   app.get('/api/logos/:id', c => c.json(generation.get(z.uuid().parse(c.req.param('id')), auth.actor(c))))
+  app.post('/api/shares', async c => {
+    const input = shareSchema.parse(await json(c))
+    const actor = auth.actor(c)
+    let id
+    if ('generationId' in input) {
+      const result = generation.get(input.generationId, actor)
+      if (result.status !== 'done') throw new RequestError(409, 'Generate the logo before sharing it.')
+      id = shares.publish(Buffer.from(result.png, 'base64'), result.svg)
+    } else {
+      const { uploadId, ...settings } = input
+      const { png, order } = uploads.completed(uploadId, actor?.subject)
+      try {
+        const result = order ? paid.verifyFile(order.subject, order.id, png) : await tracePng(png, settings)
+        if (!result) throw new RequestError(409, 'Trace the paid PNG before sharing it.')
+        id = shares.publish(png, result.svg)
+      } finally {
+        if (order) uploads.discard(uploadId, actor?.subject)
+      }
+    }
+    return c.json({ path: `s/${id}/` }, 201)
+  })
+
+  // A trailing slash keeps the page and its assets usable on c0mpute's gateway paths too.
+  app.get('/s/:id', c => c.redirect(`${z.uuid().parse(c.req.param('id'))}/`))
+  app.get('/s/:id/', async c => {
+    const id = z.uuid().parse(c.req.param('id'))
+    const { parts } = shares.get(id)
+    c.header('X-Robots-Tag', 'noindex')
+    return c.html((await readFile(sharePage, 'utf8')).replace('data-png-parts=""', `data-png-parts="${parts}"`))
+  })
+  app.get('/s/:id/logo.svg', c => {
+    const svg = shares.svg(z.uuid().parse(c.req.param('id')))
+    return c.body(svg, 200, {
+      'Content-Type': 'image/svg+xml', 'Content-Security-Policy': "sandbox; default-src 'none'",
+      'X-Robots-Tag': 'noindex',
+    })
+  })
+  app.get('/s/:id/logo.png', c => {
+    const id = z.uuid().parse(c.req.param('id'))
+    const { parts } = shares.get(id)
+    const part = c.req.query('part')
+    if (part === undefined && parts > 1) throw new RequestError(400, 'Download the PNG from its share page.')
+    const index = part === undefined ? 0 : z.coerce.number().int().min(0).max(parts - 1).parse(part)
+    return c.body(shares.png(id, index), 200, {
+      'Content-Type': part === undefined ? 'image/png' : 'application/octet-stream',
+      'X-Robots-Tag': 'noindex',
+    })
+  })
   app.post('/api/penpot', async c => {
     const input = await json(c)
     if (input?.orderId) {

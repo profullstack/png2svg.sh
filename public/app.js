@@ -6,6 +6,8 @@ const run = byId('run')
 const modeButtons = [...document.querySelectorAll('[data-mode]')]
 const previewButtons = [...document.querySelectorAll('[data-preview]')]
 const checkout = byId('checkout')
+const shareButton = byId('share')
+const shareStatus = byId('share-status')
 const historyPanel = byId('history')
 const historyList = byId('history-list')
 const historyLine = byId('history-status')
@@ -128,6 +130,11 @@ function display(art, settings) {
     link.hidden = false
   }
   byId('copy').disabled = false
+  shareButton.hidden = false
+  shareButton.disabled = false
+  shareButton.textContent = 'Share publicly'
+  byId('share-link').hidden = true
+  message(shareStatus, '')
   byId('penpot').hidden = false
   message(byId('penpot-status'), '')
   pickPreview('svg')
@@ -151,8 +158,8 @@ async function generate(settings) {
   return job
 }
 
-async function upload(file, line, orderId) {
-  const { id, chunkBytes } = await request('api/uploads', { bytes: file.size, orderId })
+async function upload(file, line, orderId, forShare) {
+  const { id, chunkBytes } = await request('api/uploads', { bytes: file.size, orderId, forShare })
   for (let offset = 0; offset < file.size; offset += chunkBytes) {
     const part = file.slice(offset, offset + chunkBytes)
     const { received } = await uploadChunk('api/uploads/' + id + '?offset=' + offset, part)
@@ -324,6 +331,48 @@ byId('copy').addEventListener('click', async () => {
     button.textContent = 'Use Download SVG'
   }
   setTimeout(() => { button.textContent = 'Copy SVG' }, 2000)
+})
+
+shareButton.addEventListener('click', async () => {
+  const art = result
+  const settings = resultSettings
+  if (!art) return
+  shareButton.disabled = true
+  try {
+    if (!art.shareUrl) {
+      message(shareStatus, 'Creating public link…')
+      let shared
+      if (art.id) {
+        shared = await request('api/shares', { generationId: art.id })
+      } else {
+        const shareUpload = uploadId => request('api/shares', { uploadId, ...settings })
+        if (art.uploadId) {
+          try { shared = await shareUpload(art.uploadId) }
+          catch (error) { if (error.status !== 404) throw error }
+        }
+        if (!shared) shared = await shareUpload(await upload(art.file, shareStatus, art.orderId, true))
+      }
+      art.shareUrl = new URL(shared.path, location.href).href
+    }
+    if (result !== art) return
+    const input = byId('share-url')
+    input.value = art.shareUrl
+    byId('share-link').hidden = false
+    shareButton.textContent = 'Copy public link'
+    try {
+      await navigator.clipboard.writeText(art.shareUrl)
+      if (result === art) message(shareStatus, 'Link copied. Anyone with it can view and download both files.')
+    } catch {
+      if (result !== art) return
+      input.focus()
+      input.select()
+      message(shareStatus, 'Copy this link to share both files publicly.')
+    }
+  } catch (error) {
+    if (result === art) message(shareStatus, error.message, true)
+  } finally {
+    if (result === art) shareButton.disabled = false
+  }
 })
 
 byId('penpot-form').addEventListener('submit', async event => {

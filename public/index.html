@@ -90,7 +90,13 @@
           <a class="primary" id="download-svg" download="logo.svg" hidden>Download SVG</a>
           <a class="secondary" id="download-png" download="logo.png" hidden>Download PNG</a>
           <button class="secondary" id="copy" type="button" disabled>Copy SVG</button>
+          <button class="secondary" id="share" type="button" hidden>Share publicly</button>
         </div>
+        <div class="share-link" id="share-link" hidden>
+          <label for="share-url">Public link to the PNG and SVG</label>
+          <input id="share-url" type="url" readonly>
+        </div>
+        <p class="status share-status" id="share-status" role="status" hidden></p>
         <details id="penpot" hidden>
           <summary>Open in Penpot</summary>
           <p>Connect MCP from the toolbar of the Penpot file you want to edit, then copy its session ID.</p>
