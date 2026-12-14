@@ -25,6 +25,10 @@ const system = 'Design one distinctive, polished logo symbol on a transparent 51
 const c0mputeOrigin = 'https://c0mpute.com'
 const infernetOrigin = 'https://infernetprotocol.com'
 const imageModel = 'z-image-turbo'
+const imageRenderMs = 15 * 60000
+// Infernet can spend up to two hours waiting for an image worker.
+const imageQueueMs = 120 * 60000
+export const generationWaitMs = imageQueueMs + imageRenderMs + 2 * 60000
 
 export async function readBytes(response, maximum) {
   const reader = response.body?.getReader()
@@ -54,7 +58,7 @@ async function request(fetcher, url, headers, payload, timeout = 28000) {
   })
 }
 
-async function c0mputeImage(fetcher, token, brief, pause) {
+async function c0mputeImage(fetcher, token, brief, pause, onStage) {
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
   const endpoint = token.startsWith('ik_live_')
     ? infernetOrigin + '/api/chat/image' : c0mputeOrigin + '/api/v1/images'
@@ -70,9 +74,11 @@ async function c0mputeImage(fetcher, token, brief, pause) {
   if (started.status !== 202) throw new Error('c0mpute image request failed')
   const { id } = await started.json()
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Unexpected c0mpute job')
-  const deadline = Date.now() + 15 * 60000
+  const requestedAt = Date.now()
+  let deadline = requestedAt + imageRenderMs
+  let queued = false
   while (Date.now() < deadline) {
-    await pause(2000)
+    await pause(queued ? 5000 : 2000)
     const result = await request(fetcher, endpoint + '/' + id, headers, null, 18000)
     if (result.status === 200 && /^image\/(?:png|jpeg|webp)(?:;|$)/i.test(result.headers.get('content-type') || '')) {
       const image = await readBytes(result, maxPngBytes)
@@ -80,10 +86,22 @@ async function c0mputeImage(fetcher, token, brief, pause) {
       if (png.length > maxPngBytes) throw new RequestError(413, 'The rendered PNG is too large to preview.')
       return png
     }
+    if (result.status === 202) {
+      const pending = await result.json().catch(() => null)
+      if (pending?.stage === 'queued') {
+        queued = true
+        deadline = requestedAt + imageQueueMs + imageRenderMs
+        onStage('queued')
+      } else if (pending?.stage === 'rendering') {
+        queued = false
+        onStage('rendering')
+      }
+      continue
+    }
     await result.body?.cancel()
-    if (![202, 502, 503, 504].includes(result.status)) throw new Error('c0mpute image job failed')
+    if (![502, 503, 504].includes(result.status)) throw new Error('c0mpute image job failed')
   }
-  throw new RequestError(504, 'The c0mpute image worker did not finish within 15 minutes. Try again later.')
+  throw new RequestError(504, 'c0mpute did not finish this logo within the generation time limit. Try again later.')
 }
 
 async function renderConcept(text) {
@@ -142,7 +160,7 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
     const { brief, keys = {}, ...settings } = generationSchema.parse(input)
     const shared = actor?.shared === true
     const routes = [
-      ['c0mpute', keys.c0mpute || (shared && c0mputeKey), token => c0mputeImage(fetcher, token, brief, pause)],
+      ['c0mpute', keys.c0mpute || (shared && c0mputeKey), (token, onStage) => c0mputeImage(fetcher, token, brief, pause, onStage)],
       ['Claude', keys.claude || (shared && env.PNG2SVG_CLAUDE_KEY), token => claudeImage(fetcher, token, brief, env.PNG2SVG_CLAUDE_MODEL || 'claude-sonnet-4-6')],
       ['Codex', keys.codex || (shared && env.PNG2SVG_CODEX_KEY), token => codexImage(fetcher, token, brief, env.PNG2SVG_CODEX_MODEL || 'gpt-5.3-codex')],
     ].filter(([, token]) => token)
@@ -155,14 +173,15 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
       throw new RequestError(429, 'The studio is busy. Try again in a minute.')
     }
     const id = randomUUID()
-    const job = { id, status: 'pending', provider: routes[0][0], expiresAt: now + keepMs, owner: actor?.subject }
+    const job = { id, status: 'pending', provider: routes[0][0], expiresAt: now + generationWaitMs, owner: actor?.subject }
     active.set(id, job)
 
     async function run() {
       for (const [provider, token, create] of routes) {
         job.provider = provider
+        delete job.stage
         try {
-          const png = await create(token)
+          const png = await create(token, stage => { job.stage = stage })
           await requireVisibleArtwork(png)
           const trace = await tracePng(png, settings)
           await requireVisibleArtwork(Buffer.from(trace.svg))
@@ -183,7 +202,10 @@ export function createGeneration({ env = process.env, fetcher = fetch, pause = d
       job.status = 'failed'
       job.error ||= 'The configured providers could not produce a traceable logo.'
     }
-    void run()
+    void run().finally(() => {
+      delete job.stage
+      job.expiresAt = Date.now() + keepMs
+    })
     return { id, status: job.status, provider: job.provider }
   }
 

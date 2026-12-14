@@ -27,7 +27,7 @@ Guests can trace PNGs up to 10 MB. Signed-in users can pay $1 per file to trace 
 
 Seal `COINPAY_BUSINESS_ID`, `COINPAY_API_KEY`, and `COINPAY_WEBHOOK_SECRET` and register the `api/coinpay/webhook` path under `STUDIO_PUBLIC_URL`. Checkout uses USDC on Solana. Orders, payment status, and finished SVGs are stored in `STUDIO_DB` on the c0mpute state volume and follow the signed-in CoinPay account across devices. In-progress uploads can be retried with the same PNG after signing in again.
 
-Credentials entered in the web studio are used for the request in memory. Generated files are held in memory for ten minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
+Credentials entered in the web studio are used for the request in memory. When c0mpute queues a logo for an image worker, keep the studio tab or CLI running to collect the result. Finished files are held in memory for 20 minutes. Upload tracing works without a provider account. A logo generation can be billed by the selected provider.
 
 ### Public share links
 

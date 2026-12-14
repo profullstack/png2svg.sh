@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { generationWaitMs } from './generate.js'
 
 const live = 'https://gateway.c0mpute.com/a/20b5ebce4210049be676/'
 
@@ -94,11 +95,14 @@ export async function generate(brief, output) {
   const started = await call('api/logos', { brief }, credential)
   if (!started.ok) throw new Error(started.data.error)
   const { id } = started.data
-  const deadline = Date.now() + 8 * 60000
+  const deadline = Date.now() + generationWaitMs
+  let queued = false
   while (Date.now() < deadline) {
-    await delay(2000)
+    await delay(queued ? 5000 : 2000)
     const job = await call('api/logos/' + id, undefined, credential)
     if (!job.ok || job.data.status === 'failed') throw new Error(job.data.error)
+    if (job.data.stage === 'queued' && !queued) console.error('Waiting for a c0mpute image worker.')
+    queued = job.data.stage === 'queued'
     if (job.data.status === 'done') {
       await writeFile(output, job.data.svg, { flag: 'wx' })
       console.log('Wrote ' + output + ' using ' + job.data.provider + '.')
